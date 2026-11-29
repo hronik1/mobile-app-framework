@@ -32,8 +32,8 @@ This repo becomes a framework for mobile apps with an on-device LLM. It keeps th
 mobile-app-framework/
 ├── backend/                 # FastAPI, SQLModel, Postgres, uv, pytest (close to upstream)
 │   └── app/
-│       └── async_/          # outbox table, publish(), @handler, worker loop
-├── worker/                  # Dockerfile and entry point for the worker service
+│       ├── events.py        # event types and @handler functions for this app
+│       └── worker.py        # worker entry point: imports handlers, runs the loop
 ├── frontend/                # template React/Vite web client, trimmed, Playwright tests
 ├── mobile/                  # Expo dev build, TypeScript, expo-router
 │   ├── app/                 # expo-router routes
@@ -41,9 +41,10 @@ mobile-app-framework/
 │   ├── src/llm/             # LLM interface, FakeLLM, LlamaRnLLM
 │   └── .maestro/            # Maestro flows
 ├── packages/
-│   ├── framework-core/      # Python: async outbox + worker, shared backend helpers
+│   ├── framework-core/      # Python: outbox tables, publish(), @handler, worker loop
 │   ├── llm/                 # @framework/llm
-│   └── verify/              # @framework/verify: runner, output format, api checks
+│   ├── react-email/         # upstream email templates (unchanged)
+│   └── verify/              # @framework/verify: runner, output format, api checks, host LLM
 ├── evals/
 │   └── todo-extract/        # cases.jsonl, scorer.ts, baseline.json
 ├── verify                   # entry point script
@@ -54,7 +55,7 @@ mobile-app-framework/
 
 ## Backend
 
-The backend stays close to upstream: FastAPI, SQLModel, Postgres, Alembic, uv, and pytest. Small diffs make upstream fixes cheap to pull. Framework code that the backend needs lives in `packages/framework-core` and is imported, not pasted into `backend/app`.
+The backend stays close to upstream: FastAPI, SQLModel, Postgres, Alembic, uv, and pytest. Small diffs make upstream fixes cheap to pull. Framework code that the backend needs lives in `packages/framework-core` and is imported, not pasted into `backend/app`. The root `pyproject.toml` adds `packages/framework-core` to `[tool.uv.workspace].members`, next to `backend`. The root `package.json` adds `mobile` to `workspaces`, next to `frontend` and `packages/*`.
 
 ## Clients
 
@@ -64,7 +65,7 @@ The mobile app is an Expo dev build in TypeScript with expo-router. It needs a d
 
 ### Web
 
-The template's React/Vite frontend stays, trimmed to auth, user settings, and an admin view. `./verify web` runs its Playwright suite.
+The template's React/Vite frontend stays, trimmed to login, sign-up, password reset, user settings, items, and the admin view. Items stay because `./verify api` and `./verify e2e` use them as the example resource. Trimming removes the upstream branding, the deploy config, and any page the example app does not use. `./verify web` runs its Playwright suite.
 
 Reasons to keep it: it already uses the generated client, it already has e2e tests, and a second client shows that the API is not shaped around mobile screens. It is also a debug and admin view of backend data.
 
@@ -89,8 +90,10 @@ export type GenerateOptions = {
 	topP?: number;
 	seed?: number;         // fixed in evals and tests
 	stop?: string[];
-	grammar?: string;      // GBNF or JSON schema, for structured output
+	grammar?: string;      // GBNF grammar
+	jsonSchema?: object;   // JSON schema. llama.rn turns it into a grammar. Do not set both.
 	signal?: AbortSignal;  // cancellation
+	idleTimeoutMs?: number; // abort if the caller stops reading tokens. Default 30000.
 };
 
 export type Token = { text: string; index: number };
@@ -102,6 +105,8 @@ export type LLMErrorCode =
 	| "OUT_OF_MEMORY"
 	| "CONTEXT_OVERFLOW"
 	| "ABORTED"
+	| "BUSY"
+	| "IDLE_TIMEOUT"
 	| "RUNTIME";
 
 export class LLMError extends Error {
@@ -119,10 +124,12 @@ export interface LLM {
 
 Rules every implementation follows, checked by the contract tests:
 
-- `generate` before `load` throws `LLMError("NOT_LOADED")`.
-- Aborting `signal` ends the iterator within one token and throws `LLMError("ABORTED")`.
+- `generate` does no work until the caller asks for the first token. Errors surface as a rejected `next()`, not as a throw from `generate()` itself.
+- The first `next()` before `load` rejects with `LLMError("NOT_LOADED")`.
+- Aborting `signal` ends the iterator within one token and rejects with `LLMError("ABORTED")`.
 - `unload` during `generate` aborts the generation first.
-- One `generate` runs at a time per instance. A second call waits for the first to finish.
+- One generation runs at a time per instance. A second generation rejects with `LLMError("BUSY")` on its first `next()`. It does not wait. A queue that waits would block forever behind a caller that dropped its iterator without calling `return()`.
+- A generation ends and frees the model when the caller calls `return()`, when `signal` aborts, or when the caller reads no token for `idleTimeoutMs`. The last case rejects with `LLMError("IDLE_TIMEOUT")`. A `break` inside `for await` calls `return()`.
 
 The app picks an implementation at startup from config (`EXPO_PUBLIC_LLM=fake|llama`).
 
@@ -131,17 +138,20 @@ The app picks an implementation at startup from config (`EXPO_PUBLIC_LLM=fake|ll
 | Impl | Purpose | Behavior |
 | --- | --- | --- |
 | `FakeLLM` | Tests, CI, simulator flows | Returns scripted responses keyed by prompt match. Fixed per-token delay. Can inject any `LLMErrorCode`. No model file. |
-| `LlamaRnLLM` | Real inference | Wraps llama.rn and loads a GGUF file. Maps native errors to `LLMErrorCode`. |
+| `LlamaRnLLM` | Real inference on the device | Wraps llama.rn and loads a GGUF file. Maps native errors to `LLMErrorCode`. |
+| `LlamaCppHostLLM` | `--real` smoke and `llm-eval` on a host | Lives in `@framework/verify`, not in the app. Runs the same GGUF through llama.cpp (`llama-server`) at the llama.cpp version that the pinned llama.rn release bundles. |
+
+llama.rn is a React Native native module. Its peer dependencies are `react` and `react-native`. It does not run in Node on a host machine, so host checks use llama.cpp directly. Both runtimes use the same llama.cpp code at the same version, so host scores track device scores. The on-device spot check in the eval section catches drift between the two.
 
 ### Why the fake exists
 
-A real model returns different text across runs, needs a download of several GB, and is slow on CI runners and simulators without a GPU. Tests that use it are flaky or skip the LLM. `FakeLLM` makes everything above the LLM deterministic and fast to test: UI flows, streaming, cancellation, error handling, and prompt assembly. The real runtime gets its own opt-in smoke test (`./verify llm --real`), which loads a small model and checks that it streams tokens.
+A real model returns different text across runs, needs a download of several GB, and is slow on CI runners and simulators without a GPU. Tests that use it are flaky or skip the LLM. `FakeLLM` makes everything above the LLM deterministic and fast to test: UI flows, streaming, cancellation, error handling, and prompt assembly. The real runtime gets its own opt-in smoke test (`./verify llm --real`), which runs the contract tests against `LlamaCppHostLLM` with a small model.
 
 ## Async: Postgres outbox and worker
 
 ### Design
 
-A domain change and its event are written in the same transaction, so an event exists only if the change committed. This is the transactional outbox pattern. A separate `worker` service reads the outbox and runs handlers.
+A domain change and its event are written in the same transaction, so an event exists only if the change committed. This is the transactional outbox pattern. A separate `worker` service in compose reads the outbox and runs handlers. It uses the backend image with the command `python -m app.worker`, so it imports the same handler modules as the API.
 
 ### Tables
 
@@ -179,7 +189,9 @@ CREATE TABLE processed_event (
 ### Python interface
 
 ```python
-from framework_core.async_ import Event, publish, handler
+from framework_core.async_ import Event, event_type, publish, handler
+
+event_type("item.created", max_attempts=8)
 
 # In a request, inside the same session as the domain write:
 def create_item(session: Session, item_in: ItemCreate) -> Item:
@@ -190,21 +202,26 @@ def create_item(session: Session, item_in: ItemCreate) -> Item:
 	return item
 
 # In a handler module that the worker imports:
-@handler("item.created", max_attempts=8)
+@handler("item.created")
 def index_item(event: Event, session: Session) -> None:
 	...
 ```
 
 ### Worker loop
 
-1. Claim a batch: `SELECT ... FROM outbox WHERE status = 'pending' AND available_at <= now() ORDER BY available_at LIMIT :n FOR UPDATE SKIP LOCKED`, then set `status = 'processing'` and `locked_until`. `SKIP LOCKED` lets several workers run without taking the same row.
-2. For each handler of the event type, skip it if `(event_id, handler)` is in `processed_event`. Otherwise run it and insert into `processed_event` in the same transaction. This makes handlers idempotent per event id.
-3. On success, mark the row `done`.
-4. On failure, increment `attempts` and set `available_at = now() + backoff`. Backoff is exponential with jitter, capped at 1 hour.
-5. After `max_attempts`, move the row to `outbox_dead_letter`.
-6. A reaper returns `processing` rows whose `locked_until` passed to `pending`. This covers a worker that crashed mid-batch.
+1. Claim a batch: `SELECT ... FROM outbox WHERE status = 'pending' AND available_at <= now() ORDER BY available_at LIMIT :n FOR UPDATE SKIP LOCKED`, then set `status = 'processing'` and `locked_until = now() + lease`. `SKIP LOCKED` lets several workers run without taking the same row. The default lease is 60 seconds.
+2. For each handler of the event type, skip it if `(event_id, handler)` is in `processed_event`. Otherwise run it and insert into `processed_event` in the same transaction as its database writes. The insert has no `ON CONFLICT` clause, so a second worker that runs the same handler fails on the primary key and rolls back its writes.
+3. While handlers run, the worker extends `locked_until` every `lease / 3`.
+4. On success, set `status = 'done'`.
+5. On failure, set `status = 'pending'`, increment `attempts`, store `last_error`, and set `available_at = now() + backoff`. Backoff is exponential with jitter, capped at 1 hour. Handlers that already succeeded stay recorded in `processed_event` and do not run again.
+6. When `attempts` reaches the `max_attempts` of the event type, move the row to `outbox_dead_letter`. Retry limits belong to the event type, not to a handler, because `attempts` counts retries of the whole row.
+7. A reaper sets `processing` rows whose `locked_until` passed back to `pending`. This covers a worker that crashed mid-batch.
 
-Delivery is at least once. Handlers that call outside systems must pass the event id as an idempotency key.
+What the outbox guarantees:
+
+- Database writes in a handler happen once per event and handler. Step 2 enforces this.
+- Calls to outside systems happen at least once. If a lease expires while a handler is still running, the reaper requeues the row and a second worker calls the outside system again. Handlers must pass the event id as an idempotency key.
+- Events are not ordered. Two workers can process `item.created` and `item.deleted` for the same item at the same time, and either can finish first. Handlers must tolerate any order, for example by reading current state instead of trusting the payload.
 
 ### Later transports
 
@@ -222,12 +239,12 @@ Call sites see only `publish()` and `@handler`. A later RFC can replace the outb
 | --- | --- | --- |
 | `backend` | pytest in `backend/` | Postgres from compose |
 | `api` | TS script in `packages/verify` that drives the generated client against a live compose stack: sign up, log in, CRUD an item, check error shapes | compose |
-| `async` | Publishes events, runs the worker, asserts each handler ran exactly once, a failing handler retried with backoff, and a handler that always fails landed in `outbox_dead_letter` | compose |
-| `llm` | Contract tests against `FakeLLM`. With `--real`, also the llama.rn smoke test on the host | Node. `--real` needs the model file |
-| `llm-eval` | Eval suite on the real runtime (see the next section) | Model file, host machine |
+| `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes | compose |
+| `llm` | Contract tests against `FakeLLM`. With `--real`, also against `LlamaCppHostLLM` | Node. `--real` needs `llama-server` and the model file |
+| `llm-eval` | Eval suite on `LlamaCppHostLLM` (see the next section) | `llama-server`, model file |
 | `web` | The template's Playwright suite | compose, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
-| `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state through the API (for example, the item exists and its event is `done`) | compose, simulator |
+| `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox | compose, simulator |
 | `all` | Every layer above except `llm-eval` and `--real` | Everything |
 
 ### Output and exit codes
@@ -250,6 +267,8 @@ verify all      FAIL  1 of 3 layers failed  12.7s  (sha d3f331e)
 | 2 | Setup error: missing dependency, compose did not start, no simulator |
 | 3 | Eval regression or ship threshold missed (`llm-eval` only) |
 
+`./verify all` exits 2 if any layer had a setup error, otherwise 1 if any check failed, otherwise 0.
+
 `--json` writes the same result to `verify-out/<layer>.json` for CI.
 
 ## LLM quality evaluation
@@ -265,7 +284,7 @@ verify all      FAIL  1 of 3 layers failed  12.7s  (sha d3f331e)
 3. **Per-check pass rates.** The report shows each check on its own, for example `schema 98%, title 91%, due 74%`, not one blended number.
 4. **Ship threshold.** Each task sets a bar per check in `evals/<task>/thresholds.json`, for example `due >= 0.85`. A run below the bar exits 3.
 5. **Regression gate.** `evals/<task>/baseline.json` is checked in. A swap of model, quantization, or prompt fails if any check drops more than 2 points below the baseline. You update the baseline in the same PR as the swap, with the report attached.
-6. **Noise control.** Evals run at temperature 0 with a fixed seed. Case count sets resolution: at 100 cases, one case is 1 point, so a 2-point gate means two cases flipped. Below 50 cases, one flip moves the score by more than the gate. Use at least 100 cases for any task with a gate.
+6. **Noise control.** Evals run at temperature 0 with a fixed seed. Case count sets resolution: at 100 cases, one case is 1 point, so a gate that fails on a drop of more than 2 points fails when three or more cases flip. Below 50 cases, one flip moves the score by more than the gate. Use at least 100 cases for any task with a gate.
 
 ### Worked example: `todo-extract`
 
@@ -296,7 +315,7 @@ Tasks like "summarize this" have no single correct output. Their rubric is a lis
 
 ### Per-model report
 
-Each run writes `verify-out/llm-eval/<model>.json` and `.md` with:
+Evals run on a host through `LlamaCppHostLLM`. Each run writes `verify-out/llm-eval/<model>.json` and `.md` with:
 
 - the pass rate per task and per check,
 - tokens per second and time to first token,
@@ -314,6 +333,7 @@ Host numbers do not prove phone speed. A Maestro flow runs about five fixed prom
 - It does not cover inputs that the cases do not represent.
 - A judge model passing calibration on 30 samples can still be wrong in ways the samples missed.
 - Simulator numbers are not phone numbers. Budgets need a real-device run before release.
+- Host scores come from llama.cpp, not llama.rn. They match device scores only while both run the same llama.cpp version.
 
 ## CI
 
@@ -326,7 +346,7 @@ GitHub Actions.
 | `mobile`, `e2e` | Every PR | `macos-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
 
-Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, and `detect-conflicts.yml`. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `pre-commit.yml`, `zizmor.yml`, and `guard-dependencies.yml`.
+Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.
 
 ## Upgrades for apps on older framework versions
 
@@ -365,7 +385,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 3 | Outbox, worker service, `./verify async` | `./verify async` |
 | 4 | Expo shell, generated client into `mobile/`, login | App logs in on simulator (screenshot), client diff check |
 | 5 | `LLM` interface, `FakeLLM`, `./verify llm` | `./verify llm` |
-| 6 | llama.rn runtime, smoke test, `llm-eval` with `todo-extract` | `./verify llm --real`, eval report |
+| 6 | llama.rn runtime, `LlamaCppHostLLM`, smoke test, `llm-eval` with `todo-extract` | `./verify llm --real`, eval report |
 | 7 | Maestro flows, `./verify mobile` and `./verify e2e` | `./verify mobile`, `./verify e2e` |
 | 8 | CI workflows | Green Actions run on the PR |
 | 9 | Packages, copier template, upgrade path | `copier copy` and `copier update` followed by `./verify all` |
@@ -376,7 +396,10 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 2. **First simulator platform.** iOS or Android first for `mobile` and `e2e` in CI? iOS needs macOS runners. Android emulators run on Linux with KVM and cost less.
 3. **macOS runner cost.** macOS minutes cost about 10 times Linux minutes on GitHub-hosted runners. Run `mobile` and `e2e` on every PR, or only on PRs that touch `mobile/` plus nightly?
 4. **Default eval model.** Which small GGUF is the default for the example app and the baseline?
-5. **Package names.** `framework-core` and `@framework/*` are placeholders. Pick a real name before any tag ships.
+5. **Host and device drift.** How far may host eval scores and on-device spot-check scores differ before a run fails? This depends on how closely `llama-server` can track the llama.cpp version inside llama.rn.
+6. **Event ordering.** Do example-app events need per-entity order? If so, add an `ordering_key` column and claim only the oldest pending row per key. That costs throughput.
+7. **Copier template location.** The repo root is the example app, but `copier update` needs a template with Jinja files and `copier.yml`. Option A: keep the template in `template/` (`_subdirectory`) and render the example app from it in CI. Option B: make the root the template and accept Jinja markers in example-app files.
+8. **Package names.** `framework-core` and `@framework/*` are placeholders. Pick a real name before any tag ships.
 
 ## Risks
 
