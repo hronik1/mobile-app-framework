@@ -25,6 +25,7 @@ This repo becomes a framework for mobile apps with an on-device LLM. It keeps th
 - Calling an LLM from the backend. This RFC covers on-device inference only.
 - Building Temporal or Conductor integration. The async interface leaves room for them.
 - Publishing packages to npm or PyPI. That needs Brent's approval first.
+- Picking a cloud provider. The deployment design stays provider-agnostic.
 
 ## Repo layout
 
@@ -53,6 +54,10 @@ mobile-app-framework/
 │   ├── api/                 # app-owned API checks, one file per resource
 │   └── contracts/           # openapi.json and client snapshots per mobile release
 ├── verify                   # entry point script
+├── deploy/
+│   ├── chart/               # Helm chart: backend, worker, prestart Job, Postgres, ingress
+│   ├── values/              # ci.yaml, staging.yaml, prod.yaml
+│   └── terraform/           # VM, DNS, firewall. cloud-init installs k3s.
 ├── copier.yml               # scaffold template config
 ├── .env.example             # committed. .env is generated and gitignored.
 ├── scripts/                 # generate-client.sh, new-resource, init-env
@@ -75,7 +80,7 @@ Today the template migrates only when someone runs `backend/scripts/prestart.sh`
 | Fresh dev database | `docker compose down -v` drops the volume. The next `up` recreates it. | `prestart` |
 | Tests | `app_test`. `./verify backend` creates it in the `db` container if missing. | `alembic upgrade head` against `app_test`, then pytest with `DATABASE_URL` pointed there. Tests use the migration chain, not `create_all`, so every run exercises the migrations. |
 | CI | Fresh `app_test` on an ephemeral compose `db` | Same as tests |
-| Deployed | Out of scope | `prestart` must finish before the new backend version starts. Expand and contract migrations depend on that order. |
+| Deployed (k3s) | In-cluster Postgres `StatefulSet`, later managed Postgres through `DATABASE_URL` | The Helm `prestart` Job (hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
 
 ## Clients
 
@@ -250,7 +255,7 @@ Call sites see only `publish()` and `@handler`. A later RFC can replace the outb
 ### Entry point
 
 ```
-./verify {backend|migrations|api|async|llm|llm-eval|web|design|mobile|e2e|scaffold|all} [--real] [--visual] [--json]
+./verify {backend|migrations|api|async|llm|llm-eval|web|design|mobile|e2e|scaffold|deploy|all} [--real] [--visual] [--json]
 ```
 
 Pass several layers to run them in order, for example `./verify backend migrations api`.
@@ -267,6 +272,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
 | `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox | compose, simulator |
+| `deploy` | Throwaway k3d cluster: build and load image, `helm install`, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, upgrade with rolling update, teardown. See [Environments](#environments). | Docker, k3d, helm |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
 | `all` | Every layer above except `llm-eval`, `--real`, and `--visual` | Everything |
 
@@ -287,7 +293,7 @@ verify all      FAIL  1 of 3 layers failed  12.7s  (sha d3f331e)
 | --- | --- |
 | 0 | All checks passed |
 | 1 | At least one check failed |
-| 2 | Setup error: missing dependency, compose did not start, no simulator |
+| 2 | Setup error: missing dependency, compose did not start, no simulator, k3d cluster not created |
 | 3 | Eval regression or ship threshold missed (`llm-eval` only) |
 
 `./verify all` exits 2 if any layer had a setup error, otherwise 1 if any check failed, otherwise 0.
@@ -367,6 +373,7 @@ GitHub Actions.
 | `backend`, `migrations`, `api`, `async`, `llm` (fake), `web`, `design`, `scaffold` | Every PR | `ubuntu-latest` |
 | Generated client up to date | Every PR | `ubuntu-latest` |
 | `mobile`, `e2e` | Every PR | `macos-latest` |
+| `deploy` | PRs that touch `deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
 
 Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.
@@ -631,6 +638,138 @@ Recommendation: `StyleSheet` with generated tokens. It adds no dependency and wo
 5. Build the mobile dev build: `cd mobile && npx expo run:ios`.
 6. Run `./verify all`. A new app is ready when every layer passes. Commit that output with the first commit.
 
+## Deployment and scaling
+
+Goal: start on one VM, then scale out without redesigning the app.
+
+### Orchestrator
+
+| Option | Tradeoff |
+| --- | --- |
+| k3s | Small single-binary Kubernetes. Bundles Traefik, the `local-path` volume provisioner, and a deploy controller. |
+| Kamal | Deploys Docker containers over SSH with zero-downtime restarts. Simplest on one VM. No scheduler, so scaling to several nodes is manual. |
+| Docker Swarm | Simple multi-node orchestration. Little development activity and a shrinking ecosystem. |
+| Nomad | One binary for scheduling containers and other workloads. HashiCorp changed Nomad to a non-open-source license in 2023. |
+| kubeadm | Full upstream Kubernetes. More control-plane components to size and maintain than k3s. |
+
+Decision: k3s in production too.
+
+- Small footprint, so one modest VM runs the control plane and the app.
+- Ships with Traefik ingress and local storage, so neither needs a separate install.
+- One install script and one binary to operate.
+- Conformant Kubernetes, so the same Helm chart runs on EKS, GKE, or AKS later.
+
+Day one is one server node. Agent nodes join later with a join token. A highly available control plane with embedded etcd is a later step. It needs at least three server nodes, because etcd needs a majority to write. A single-node cluster can switch to etcd by restarting with `--cluster-init`.
+
+### Helm chart
+
+One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.yaml`, `staging.yaml`, and `prod.yaml`.
+
+| Chart object | Maps to | Notes |
+| --- | --- | --- |
+| `Deployment` backend | `backend` compose service | Reads all config from env. New `/healthz` and `/readyz` probes (see below). |
+| `Deployment` worker | `worker` compose service | Same backend image, command `python -m app.worker`. |
+| `Job` prestart | `prestart` compose service | Command `bash scripts/prestart.sh`. Runs as a Helm `pre-install,pre-upgrade` hook. Helm waits for hooks, so migrations finish before new backend pods roll out. Expand and contract migrations depend on this order. |
+| StatefulSet postgres | `db` compose service (`postgres:18`) | Day one only, behind a `postgres.enabled` value. See Postgres path. |
+| `Ingress` | Traefik `proxy` compose service | k3s bundles Traefik. cert-manager issues Let's Encrypt certificates. |
+| `Service` | compose service DNS | Cluster DNS names `backend` and `postgres`. |
+| `Secret` | compose env from `.env` | `DATABASE_URL`, `SECRET_KEY`, object storage keys. |
+| `HorizontalPodAutoscaler` | none | Optional, off by default. |
+
+The web build is static files. The backend image contains it. `backend/Dockerfile` builds `frontend/` and copies the output to `backend/app/frontend`, and `app.frontend()` in `backend/app/main.py` serves it. It stays there, behind the same hostname. The alternative is an object storage bucket with a CDN, later.
+
+### Stateless invariants
+
+Every backend and worker pod can restart, move to another node, or be replaced by a new replica without losing state.
+
+| Invariant | How |
+| --- | --- |
+| Config comes only from env | `backend/app/core/config.py` reads settings with pydantic-settings. Keep it that way. |
+| No state on local disk | Pods have no persistent volumes. |
+| Uploads go to S3-compatible object storage | The template has no upload code. Add storage behind one interface, `put`, `get`, `delete`, and signed URLs, so the provider can change. |
+| Health and readiness endpoints | `GET /api/v1/utils/health-check/` exists but returns `true` without touching the database. Add `/healthz` at the root for liveness, with the same behavior. Add `/readyz`, which runs `SELECT 1`. Keep `/api/v1/utils/health-check/`, because the compose healthcheck and `test-docker-compose.yml` call it. A pod that cannot reach Postgres leaves rotation. |
+| Workers scale by row locking | `FOR UPDATE SKIP LOCKED` lets any number of worker replicas claim different rows. |
+| Images built in CI, pushed to GHCR, tagged by git SHA | `values.image.tag` selects the version. Tags are immutable. `latest` is not used. |
+
+Graceful shutdown: on `SIGTERM`, the pod fails `/readyz`, finishes in-flight requests, then exits. The worker finishes its current batch and stops claiming rows. Kubernetes defaults give 30 seconds (`terminationGracePeriodSeconds`). Set `preStop` and `--timeout-graceful-shutdown` so the drain fits in that window.
+
+### Postgres path
+
+| Stage | Where Postgres runs | Backups |
+| --- | --- | --- |
+| Day one | In the cluster, `StatefulSet` on a `local-path` volume | See options below |
+| Later | Managed Postgres from the cloud provider | Provider backups and point-in-time recovery |
+| Switch | Set `postgres.enabled: false` and put the managed `DATABASE_URL` in the Secret. No app change. | |
+
+Backup options for in-cluster Postgres:
+
+| Option | What it gives | Cost |
+| --- | --- | --- |
+| `pg_dump` CronJob to object storage | Daily logical dumps. Restore is a full `pg_restore`. | Simple. Loses data since the last dump. No point-in-time recovery. |
+| CloudNativePG operator | Continuous WAL archiving to object storage, point-in-time recovery, replicas, failover | One operator to install and learn. |
+
+Recommendation: CloudNativePG for in-cluster Postgres, because the day-one database sits on one disk and needs point-in-time recovery. If the app plans to move to managed Postgres within weeks, the `pg_dump` CronJob is enough for that period.
+
+### Service discovery
+
+| Caller | How it finds the API |
+| --- | --- |
+| Mobile | At build time. `EXPO_PUBLIC_API_URL` is set per EAS build profile. One stable hostname per environment, behind DNS and TLS. No runtime discovery. |
+| Web | At build time. Vite reads `VITE_API_URL`. |
+| Backend and worker inside the cluster | Kubernetes Service DNS: `backend`, `postgres`. No extra discovery layer. |
+
+`GET /api/v1/meta` returns `min_supported_app_version`, the current API version, and feature flags. The app calls it at launch. Below the minimum version, the app shows an update screen, and the backend rejects requests from old builds with 426. This is the minimum-version rule from [Changing an existing resource](#changing-an-existing-resource).
+
+### Environments
+
+| Environment | Platform | Purpose |
+| --- | --- | --- |
+| Local dev | Docker compose, unchanged | Fast inner loop |
+| CI | k3d, a k3s cluster in Docker | `./verify deploy` |
+| Production | k3s on one or more VMs | Live app |
+| Later | Managed Kubernetes | Values change only |
+
+`./verify deploy`:
+
+1. Create a throwaway k3d cluster with Traefik.
+2. Build the backend image and load it into the cluster.
+3. Install cert-manager with a self-signed issuer. Let's Encrypt is not reachable from CI.
+4. `helm install` with `deploy/values/ci.yaml`.
+5. Wait for the prestart Job, then for backend and worker to be ready.
+6. Check `/healthz`, `/readyz`, and `/api/v1/meta` through the ingress.
+7. Run the `verify/api` smoke checks through the generated client.
+8. Upgrade to a second copy of the image with a new tag. Check the migration Job runs first and no request fails during the rolling update.
+9. Delete the cluster, also on failure.
+
+### Node provisioning
+
+Terraform, or OpenTofu, creates the VM, DNS records, and firewall. cloud-init installs k3s and sets the join token. Templates use provider-agnostic module boundaries until the cloud is chosen. Each cloud still needs its own provider block and resource types.
+
+### Deploy flow
+
+1. CI builds the backend image and pushes `ghcr.io/<org>/<app>:<sha>`.
+2. `helm upgrade --install` with `--set image.tag=<sha>`, using a kubeconfig limited to the app namespace. At first a person runs this step.
+3. The prestart Job runs migrations. If it fails, Helm stops and the old backend keeps serving.
+4. The backend and worker roll out one pod at a time with zero unavailable pods.
+
+Rollback: `helm rollback` returns the app to the previous image. The database rolls forward only, per the rollback policy in [Changing an existing resource](#changing-an-existing-resource). So an image rollback is safe only while the last migration was additive.
+
+### Scaling ladder
+
+The outbox limit below is an estimate, not a measurement.
+
+| Step | Change | Why move to the next step |
+| --- | --- | --- |
+| 1 | One VM running k3s, Postgres in the cluster | VM CPU or memory runs out |
+| 2 | Resize the VM | Largest VM the provider offers |
+| 3 | More backend replicas on the same node, optional HPA | Node capacity runs out. Postgres on the same node competes for it. |
+| 4 | Externalize Postgres to managed Postgres | Provider takes over backups and failover |
+| 5 | Add agent nodes | One control-plane server node is still a single point of failure |
+| 6 | HA control plane, three server nodes with embedded etcd | Control plane survives one server failure. Running the control plane is still our job. |
+| 7 | Move to managed Kubernetes | Provider runs the control plane |
+
+Separately from nodes, the outbox as a queue should hold up to hundreds of events per second. Beyond that, polling and table growth push toward a broker or Temporal. `./verify async` can add a throughput check later.
+
 ## PR stack
 
 Each PR includes its `./verify` output as proof. The stack lands together through rebase-merge.
@@ -649,6 +788,8 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 10 | `./scripts/new-resource`, `Note` generated by it, `./verify scaffold` | `./verify backend migrations api mobile e2e scaffold` |
 | 11 | CI workflows | Green Actions run on the PR |
 | 12 | Packages, copier template, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy` and `copier update` followed by `./verify all` |
+| 13 | Helm chart, `deploy/values/`, `/healthz` and `/readyz`, `/api/v1/meta`, graceful shutdown, `./verify deploy` in CI | `./verify deploy`, including the rolling-upgrade check |
+| 14 | Terraform and cloud-init for one k3s VM, backups, manual `helm upgrade` deploy | First manual deploy to the VM, `/healthz` over TLS |
 
 ## Open questions
 
@@ -664,6 +805,11 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 10. **Backfill threshold.** Is 100k rows the right cutoff between a backfill in the migration and an outbox job?
 11. **Scaffold defaults.** Should `new-resource` generate a web page by default, or only with `--web`?
 12. **Mobile styling.** Accept `StyleSheet` with tokens now and revisit NativeWind when 5.x is stable, or adopt the NativeWind RC today for class-name parity with web?
+13. **Cloud provider.** Which provider hosts the VM, DNS, and later managed Postgres? Terraform and cloud-init stay provider-agnostic until then.
+14. **Postgres day one.** In-cluster Postgres with CloudNativePG backups (recommended), or managed Postgres from day one? Managed costs more but removes database operations.
+15. **Backup target.** Which S3-compatible object storage holds backups and uploads, and in which region?
+16. **Who deploys to production.** A person with a scoped kubeconfig, or GitHub Actions through a GitHub environment with required approval? Who holds the kubeconfig?
+17. **Staging.** Does the app need a staging environment on k3s, or is `./verify deploy` on k3d enough before production?
 
 ## Risks
 
@@ -678,4 +824,8 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Outbox table grows without bound | A worker job deletes `done` rows after a retention window, 7 days by default. |
 | A migration locks a hot table | `lock_timeout = '5s'`, the lock table above, and the contract-marker lint |
 | Old mobile builds break on an API change | Additive-only `/api/v1`, `oasdiff`, snapshot contract tests, and the 426 minimum-version check |
+| Kubernetes learning curve | Compose stays for local dev. `./verify deploy` exercises the chart on every change to it. One chart, three values files. |
+| Single point of failure until nodes are added | One VM on day one. Add agent nodes, then an HA control plane (three server nodes). |
+| In-cluster database operations and backups | CloudNativePG with continuous archiving. Test a restore on a schedule. Move to managed Postgres. |
+| GHCR image or kubeconfig leaked from CI | Scoped kubeconfig limited to the app namespace, stored as a GitHub environment secret. SHA-tagged images. |
 | Upstream template moves on | Backend stays close to upstream. Pull upstream fixes per release. |
