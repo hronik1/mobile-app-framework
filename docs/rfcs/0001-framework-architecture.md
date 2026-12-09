@@ -10,6 +10,44 @@
 
 This repo becomes a framework for mobile apps with an on-device LLM. It keeps the template's FastAPI backend and React web client. It adds an Expo app, an LLM interface with fake and real runtimes, a Postgres outbox with a worker, shared design tokens, and one `./verify` command per layer. Apps take framework updates through versioned packages and `copier update`.
 
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+	subgraph phone[Phone]
+		app[Expo app]
+		llm[LLM interface<br/>llama.rn or FakeLLM]
+		app --> llm
+	end
+	web[Web client<br/>React and Vite]
+	subgraph k3s[k3s cluster]
+		ing[Traefik ingress<br/>TLS from cert-manager]
+		api[FastAPI pods]
+		wrk[Worker pods<br/>outbox]
+		pg[(Postgres)]
+		cache[(Valkey cache<br/>optional)]
+		flags[flagd<br/>flag source]
+		otel[OTel Collector]
+	end
+	s3[(S3-compatible<br/>object storage)]
+	obs[Telemetry backend]
+	app -- HTTPS /api/v1 --> ing
+	web -- HTTPS --> ing
+	ing --> api
+	api --> pg
+	wrk --> pg
+	api --> cache
+	api --> flags
+	api --> s3
+	wrk --> s3
+	pg -. WAL backups .-> s3
+	api -. OTLP .-> otel
+	wrk -. OTLP .-> otel
+	otel -.-> obs
+```
+
+Solid arrows carry requests and data. Dotted arrows carry backups and telemetry. The LLM runs only on the phone. The backend never calls it.
+
 ## Goals
 
 - Start a new app with a working backend, web client, mobile client, auth, and async jobs.
@@ -33,7 +71,7 @@ This repo becomes a framework for mobile apps with an on-device LLM. It keeps th
 mobile-app-framework/
 ├── backend/                 # FastAPI, SQLModel, Postgres, uv, pytest (close to upstream)
 │   └── app/
-│       ├── events.py        # event types and @handler functions for this app
+│       ├── resources/       # one folder per resource: models, schemas, repo, service, routes, events
 │       └── worker.py        # worker entry point: imports handlers, runs the loop
 ├── frontend/                # template React/Vite web client, trimmed, Playwright tests
 ├── mobile/                  # Expo dev build, TypeScript, expo-router
@@ -43,7 +81,7 @@ mobile-app-framework/
 │   ├── src/ui/              # base components built on @framework/tokens
 │   └── .maestro/            # Maestro flows
 ├── packages/
-│   ├── framework-core/      # Python: outbox tables, publish(), @handler, worker loop
+│   ├── framework-core/      # Python: outbox, worker loop, OwnedRepository, cache, flags, telemetry
 │   ├── llm/                 # @framework/llm
 │   ├── react-email/         # upstream email templates (unchanged)
 │   ├── tokens/              # @framework/tokens: one source, CSS and React Native outputs
@@ -57,6 +95,7 @@ mobile-app-framework/
 ├── deploy/
 │   ├── chart/               # Helm chart: backend, worker, prestart Job, Postgres, ingress
 │   ├── values/              # ci.yaml, staging.yaml, prod.yaml
+│   ├── flags/               # flags.json for flagd
 │   └── terraform/           # VM, DNS, firewall. cloud-init installs k3s.
 ├── copier.yml               # scaffold template config
 ├── .env.example             # committed. .env is generated and gitignored.
@@ -78,9 +117,65 @@ Today the template migrates only when someone runs `backend/scripts/prestart.sh`
 | --- | --- | --- |
 | Dev | `app`, created by the `db` service (`postgres:18`, `POSTGRES_DB=app`) on a fresh `app-db-data` volume | A new `prestart` compose service: backend image, command `bash scripts/prestart.sh`. `backend` and `worker` wait for it with `condition: service_completed_successfully`. |
 | Fresh dev database | `docker compose down -v` drops the volume. The next `up` recreates it. | `prestart` |
-| Tests | `app_test`. `./verify backend` creates it in the `db` container if missing. | `alembic upgrade head` against `app_test`, then pytest with `DATABASE_URL` pointed there. Tests use the migration chain, not `create_all`, so every run exercises the migrations. |
-| CI | Fresh `app_test` on an ephemeral compose `db` | Same as tests |
+| Tests | `app_test_template`, cloned per pytest worker. See [Multi-developer isolation](#multi-developer-isolation). | `alembic upgrade head` against the template. Tests use the migration chain, not `create_all`, so every run exercises the migrations. |
+| CI | Same databases on an ephemeral compose `db` per job | Same as tests |
 | Deployed (k3s) | In-cluster Postgres `StatefulSet`, later managed Postgres through `DATABASE_URL` | The Helm `prestart` Job (hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
+
+### Multi-developer isolation
+
+What the template does today:
+
+- `backend/tests/conftest.py` has a session-scoped, autouse `db` fixture. It opens `Session(engine)` on `settings.DATABASE_URL` and calls `init_db`.
+- At session end it runs `delete(Item)` and `delete(User)` with no filter, then commits.
+- Tests commit for real through the routes. Nothing rolls back.
+- The committed `.env` points `DATABASE_URL` at `localhost:5432/app`, the dev database.
+- `scripts/test.sh` avoids the problem by running on a fresh stack after `docker compose down -v`.
+
+Two developers do not clobber each other, because each runs their own compose stack. The damage is local: a pytest run deletes your own dev users and items. Two runs against one database at once, from two terminals or two worktrees, break each other, because one run's teardown deletes rows the other is using. A shared database behind `DATABASE_URL` would be wiped for everyone.
+
+| Resource | Isolated per | Notes |
+| --- | --- | --- |
+| Postgres, volumes, Mailpit | Developer | Own compose stack. Set `COMPOSE_PROJECT_NAME` per worktree. |
+| Host ports | Machine | `compose.override.yml` publishes 80, 8090, 5432, 8080, 8000, 8025, and 1025. Proposal: read each from `.env` (`DB_PORT=5432`), so a second worktree sets other ports. |
+| Test databases | pytest worker | `app_test_gw0`, `app_test_gw1`. See below. |
+| CI databases | Job | Ephemeral compose stack per job |
+| k3d cluster | `./verify deploy` run | Name `verify-<sha>-<run id>` |
+| Simulators | Developer | Maestro drives the local simulator |
+| GHCR images | Shared | Immutable SHA tags, never overwritten |
+| Staging cluster | Shared | If it exists. See open question 17. |
+| Eval baselines | Shared | `evals/*/baseline.json` in git. Changed only by PR. |
+| Object storage | Shared per environment | One bucket or prefix per environment |
+
+Test isolation options:
+
+| Option | How | Tradeoff |
+| --- | --- | --- |
+| Delete at teardown (today) | `delete()` per table at session end | Deletes rows the tests did not create. Breaks parallel runs. Leaves rows after a crash. |
+| Rollback per test | Outer transaction per test. The Session joins it with `join_transaction_mode="create_savepoint"`, so route `commit()` calls release a savepoint. The test ends with a rollback. | Fast and leaves nothing. Does not cover code on another connection, such as the worker, or tests of commit and lock behavior. |
+| Database per pytest-xdist worker | `CREATE DATABASE app_test_gw0 TEMPLATE app_test_template` | Parallel-safe. Copying a template database is fast, so migrations run once per run. |
+| Truncate per test | `TRUNCATE` every table after each test | Simple. Slower, and still one runner per database. |
+
+Decision: rollback per test, inside a database per xdist worker.
+
+1. `./verify backend` migrates `app_test_template` once and runs `init_db` there for the superuser.
+2. Each xdist worker clones its own database from the template.
+3. Each test runs inside a rolled-back transaction.
+4. Tests marked `@pytest.mark.commits` (worker, outbox, locking) run in their own database and truncate after.
+
+`pytest-xdist` joins the dev dependencies. `backend/pyproject.toml` lists only `pytest` and `coverage` today. The module-scoped token fixtures in `conftest.py`, `superuser_token_headers` and `normal_user_token_headers`, become function-scoped, because rollback per test removes users that a module fixture created.
+
+```python
+@pytest.fixture
+def db(worker_engine: Engine) -> Generator[Session]:
+	with worker_engine.connect() as conn:
+		outer = conn.begin()
+		session = Session(bind=conn, join_transaction_mode="create_savepoint")
+		app.dependency_overrides[get_db] = lambda: session
+		yield session
+		session.close()
+		outer.rollback()
+		app.dependency_overrides.clear()
+```
 
 ## Clients
 
@@ -188,6 +283,7 @@ CREATE TABLE outbox (
 	available_at  timestamptz NOT NULL DEFAULT now(),
 	locked_until  timestamptz,
 	last_error    text,
+	traceparent   text,                                    -- W3C trace context from publish()
 	created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX outbox_ready ON outbox (available_at) WHERE status = 'pending';
@@ -262,16 +358,16 @@ Pass several layers to run them in order, for example `./verify backend migratio
 
 | Layer | What runs | Needs |
 | --- | --- | --- |
-| `backend` | pytest in `backend/` against `app_test` | Postgres from compose |
-| `migrations` | Upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, contract-marker lint. See [Changing an existing resource](#changing-an-existing-resource). | Postgres from compose |
+| `backend` | ruff (including `S608`), then pytest with xdist. Rollback per test, one database per worker. | Postgres from compose |
+| `migrations` | Upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, contract-marker lint, squawk, role check. See [Changing an existing resource](#changing-an-existing-resource). | Postgres from compose |
 | `api` | Checks in `verify/api/` drive the generated client against a live compose stack: sign up, log in, CRUD each resource, check error shapes. Repeats with each supported client snapshot, then runs `oasdiff breaking`. | compose |
-| `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes | compose |
+| `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes. Asserts one trace spans the request, the outbox insert, and the handler. | compose |
 | `llm` | Contract tests against `FakeLLM`. With `--real`, also against `LlamaCppHostLLM` | Node. `--real` needs `llama-server` and the model file |
 | `llm-eval` | Eval suite on `LlamaCppHostLLM` (see the next section) | `llama-server`, model file |
 | `web` | The template's Playwright suite | compose, browsers |
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
-| `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox | compose, simulator |
+| `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox. Asserts the app's `traceparent` trace id reaches the backend. | compose, simulator |
 | `deploy` | Throwaway k3d cluster: build and load image, `helm install`, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, upgrade with rolling update, teardown. See [Environments](#environments). | Docker, k3d, helm |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
 | `all` | Every layer above except `llm-eval`, `--real`, and `--visual` | Everything |
@@ -406,85 +502,98 @@ Publishing to npm or PyPI does not happen without Brent's approval. Until then, 
 
 ## Data model workflows
 
+### Backend code layout
+
+Today `backend/app/crud.py` holds the user functions and `create_item`. `backend/app/models.py` holds the `User` and `Item` tables, every API schema, and `Token` and `Message`. `routes/items.py` runs its own queries. Both shared files grow with every resource, and every resource PR touches them.
+
+| Option | Shape | Tradeoff |
+| --- | --- | --- |
+| A. Split by layer | `app/models/<name>.py`, `app/crud/<name>.py`, `app/api/routes/<name>.py` | Smallest change from upstream. One resource spreads over three folders. |
+| B. Folder per resource | `app/resources/<name>/` with `models.py`, `schemas.py`, `repo.py`, `service.py`, `routes.py`, `events.py` | One folder per resource. The scaffold writes one folder, and deleting a resource deletes it. Larger diff from upstream for `User` and `Item`. |
+| C. Generic repository | `Repository[ModelT, CreateT, UpdateT]` in `framework-core`, one subclass per resource | Removes the repeated get, list, create, update, and delete code. Complex queries are still hand-written, and the generics hide some SQL. |
+
+Recommendation: B, with a small C base for the standard operations.
+
+```
+backend/app/resources/
+├── __init__.py      # imports every resource: models for Alembic, routers for api_router
+├── user/            # moved from models.py, crud.py, routes/users.py
+├── item/            # moved from models.py, crud.py, routes/items.py
+└── note/
+	├── models.py    # Note table, NoteTag link table
+	├── schemas.py   # NoteCreate, NoteUpdate, NotePublic, NoteDetail
+	├── repo.py      # NoteRepo(OwnedRepository[Note, NoteCreate, NoteUpdate]): the only place that builds queries
+	├── service.py   # commits, publish(), cache invalidation, ownership checks on referenced rows
+	├── routes.py    # APIRouter(prefix="/notes")
+	└── events.py    # optional
+```
+
+Rules: routes call the service, the service calls repos, and only the service commits. `OwnedRepository` gives `get_owned` (404, then 403 unless superuser, as in `items.py`), `list_owned`, `create`, `update` (with `exclude_unset`, as in `items.py`), and `delete`. A resource overrides anything else. This replaces the `get_owned_or_404` helper proposed earlier.
+
+`alembic/env.py` imports `app.models` today, which is how it sees every table. It imports `app.resources` instead. If a resource's models are not imported, autogenerate proposes `drop_table`. `alembic check` fails on that, and so does the contract-marker lint.
+
 ### Adding a resource
 
-The worked example adds `Note`: a title and body owned by a user. It copies the `Item` pattern in `backend/app/models.py` and `backend/app/api/routes/items.py`, with one change. Writes go through `crud.py`, so an outbox `publish` has one home. Today `routes/items.py` builds and commits `Item` inline and does not call `crud.create_item`.
+The example adds `Note`: a title and body owned by a user. It follows the `Item` pattern in `backend/app/models.py` and `backend/app/api/routes/items.py`, in the [backend code layout](#backend-code-layout). One change from `Item`: today `routes/items.py` builds and commits `Item` inline and never calls `crud.create_item`. `Note` writes go through its service, so `publish` and cache invalidation have one place.
 
 Files touched:
 
 | File | Change |
 | --- | --- |
-| `backend/app/models.py` | `NoteBase`, `NoteCreate`, `NoteUpdate`, `Note(table=True)`, `NotePublic`, `NotesPublic`. Add `notes` to `User` with `cascade_delete=True`. |
-| `backend/app/crud.py` | `create_note`, `update_note`, `delete_note` |
-| `backend/app/api/routes/notes.py` | Router with `prefix="/notes"`, `tags=["notes"]` |
-| `backend/app/api/main.py` | `api_router.include_router(notes.router)` |
+| `backend/app/resources/note/*` | `models.py`, `schemas.py`, `repo.py`, `service.py`, `routes.py`, optional `events.py` |
+| `backend/app/resources/__init__.py` | Import the models and register the router |
+| `backend/app/resources/user/models.py` | Add `notes` to `User` with `cascade_delete=True` |
 | `backend/app/alembic/versions/<rev>_add_note.py` | Autogenerated, then reviewed |
-| `backend/app/events.py` | Optional: `event_type("note.created")` and its handler |
-| `backend/tests/utils/note.py`, `backend/tests/api/routes/test_notes.py`, `backend/tests/crud/test_note.py` | Copies of the `Item` tests: create, read, 404, 403, list, update, delete |
+| `backend/tests/resources/note/` | Copies of the `Item` tests: create, read, 404, 403, list, update, delete |
 | `frontend/src/client/*`, `mobile/src/client/*` | Regenerated. Never edited by hand. |
 | `mobile/app/notes/index.tsx`, `mobile/app/notes/[id].tsx` | List and detail screens |
 | `mobile/.maestro/notes.yaml` | Create, edit, and delete a note |
 | `frontend/src/routes/_layout/notes.tsx`, `frontend/src/components/Notes/*` | Optional web page, copied from `Items` |
 | `verify/api/notes.ts` | CRUD and permission checks through the generated client |
 
-Model, following `Item`:
+Model, following `Item`, plus an index on the foreign key that `Item.owner_id` lacks:
 
 ```python
 class NoteBase(SQLModel):
 	title: str = Field(min_length=1, max_length=255)
 	body: str = Field(default="", max_length=10_000)
 
-class NoteCreate(NoteBase):
-	pass
-
-class NoteUpdate(SQLModel):
-	title: str | None = Field(default=None, min_length=1, max_length=255)
-	body: str | None = Field(default=None, max_length=10_000)
-
 class Note(NoteBase, table=True):
 	id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
 	created_at: datetime | None = Field(default_factory=get_datetime_utc)
-	owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE")
+	owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True)
 	owner: User | None = Relationship(back_populates="notes")
-
-class NotePublic(NoteBase):
-	id: uuid.UUID
-	owner_id: uuid.UUID
-	created_at: datetime | None = None
-
-class NotesPublic(SQLModel):
-	data: list[NotePublic]
-	count: int
 ```
 
-CRUD and route:
+`schemas.py` holds `NoteCreate`, `NoteUpdate` (all fields optional), `NotePublic`, and `NotesPublic`, shaped like the `Item` schemas.
+
+Service and route:
 
 ```python
-# crud.py
-def create_note(*, session: Session, note_in: NoteCreate, owner_id: uuid.UUID) -> Note:
-	note = Note.model_validate(note_in, update={"owner_id": owner_id})
-	session.add(note)
+# service.py
+def create_note(session: Session, user: User, note_in: NoteCreate) -> Note:
+	note = note_repo.create(session, note_in, owner_id=user.id)
 	publish(session, Event(type="note.created", payload={"note_id": str(note.id)}))  # optional
 	session.commit()
 	session.refresh(note)
 	return note
 
-# api/routes/notes.py
+# routes.py
 @router.post("/", response_model=NotePublic)
 def create_note(*, session: SessionDep, current_user: CurrentUser, note_in: NoteCreate) -> Any:
-	return crud.create_note(session=session, note_in=note_in, owner_id=current_user.id)
+	return service.create_note(session, current_user, note_in)
 ```
 
-Ownership follows `items.py`. `CurrentUser` from `app/api/deps.py` requires a valid token. Non-superusers get 403 on a note they do not own, and the list query filters on `owner_id`. `items.py` repeats the lookup, 404, and 403 block four times. A helper `get_owned_or_404(session, Note, id, current_user)` in `app/api/deps.py` replaces those copies for every resource.
+`CurrentUser` from `app/api/deps.py` requires a valid token. `get_owned` returns 403 to non-superusers on a note they do not own, and `list_owned` filters on `owner_id`.
 
 Steps after the code:
 
 1. Start the database: `docker compose up -d --wait db`. `compose.override.yml` publishes port 5432, and `.env` points `DATABASE_URL` at `localhost:5432/app`.
-2. Generate the migration: `cd backend && uv run alembic revision --autogenerate -m "Add note"`. `alembic/env.py` compares against `SQLModel.metadata` with `compare_type=True`. A model is seen only if `app.models` imports it.
+2. Generate the migration: `cd backend && uv run alembic revision --autogenerate -m "Add note"`. `alembic/env.py` compares against `SQLModel.metadata` with `compare_type=True`.
 3. Review the migration. Autogenerate reads a renamed column as a drop plus an add, which loses data. It also misses server defaults, CHECK constraints, and enum value changes.
 4. Apply it: `docker compose run --rm prestart`.
 5. Regenerate both clients: `./scripts/generate-client.sh`. `NotesService.readNotes`, `createNote`, and the other methods appear in `frontend/src/client/sdk.gen.ts` and `mobile/src/client/sdk.gen.ts`.
-6. Use the client in the mobile screen with TanStack Query, the same pattern as `frontend/src/routes/_layout/items.tsx`:
+6. Use the client in the mobile screen with TanStack Query, as `frontend/src/routes/_layout/items.tsx` does:
 
 ```tsx
 const { data } = useQuery({
@@ -495,22 +604,122 @@ const { data } = useQuery({
 
 Proof in the PR: `./verify backend migrations api mobile e2e`. Add `web` for a web page and `async` for an event.
 
+### Relationships and joins
+
+SQLModel 0.0.47 on SQLAlchemy 2.0.51, the versions in `uv.lock`.
+
+| Concept | How | Template today |
+| --- | --- | --- |
+| Foreign key | `Field(foreign_key="notebook.id", ondelete="CASCADE")` creates the column and the constraint | `Item.owner_id`, `ondelete="CASCADE"` |
+| Relationship | `Relationship(back_populates=...)` on both sides. It is not a column, and it is not in an API schema unless a schema declares it. | `User.items` and `Item.owner` |
+| Cascade | `ondelete=` is enforced by Postgres. `Relationship(cascade_delete=True)` makes SQLAlchemy load and delete children on `session.delete(parent)`. Add `passive_deletes=True` to let Postgres do it without loading them. | `User.items` uses both |
+| Index on the foreign key | Postgres does not index foreign key columns. Add `index=True`. | `item.owner_id` has no index. The only index in the migrations is `ix_user_email`. `read_items` filters on `owner_id`, and deleting a user scans `item`. |
+| Many-to-many | A link table with two foreign keys as a composite primary key, and `Relationship(link_model=...)` | None |
+| Loading | Relationships load lazily, one query on first access. Reading `note.tags` in a loop over 100 notes runs 100 queries, the N+1 problem. Use `selectinload` for collections (one extra `IN` query) and `joinedload` for many-to-one. | Not used |
+| N+1 guard | `sa_relationship_kwargs={"lazy": "raise"}` makes a missed eager load fail in tests. A test fixture counts queries with the SQLAlchemy `before_cursor_execute` event. | None |
+| API shape | Schemas are separate classes, so relations appear only when declared: ID-only (`notebook_id`, `tag_ids`) or nested (`notebook: NotebookPublic`). The generated TS client mirrors whichever you declare. | `ItemPublic.owner_id` is ID-only |
+
+Nesting options:
+
+| Option | Tradeoff |
+| --- | --- |
+| ID-only everywhere | Small payloads, simple cache keys. Clients make extra calls. |
+| Nested everywhere | One call per screen. Large payloads, N+1 risk, and nested shapes are hard to change compatibly. |
+| ID-only in lists and writes, nested in detail | One call for a detail screen. Lists stay small. |
+
+Recommendation: ID-only in lists and writes, nested in `GET /<resource>/{id}`. Never nest one-to-many collections. Page them at their own endpoint, such as `GET /notebooks/{id}/notes`.
+
+Ownership across foreign keys: when a request sets `notebook_id` or `tag_ids`, the service loads each one with `get_owned`. Without that check, a user can attach a note to another user's notebook by guessing its id.
+
+#### Worked example: `Notebook`, `Note`, and `Tag`
+
+A notebook has many notes. A note has many tags, and a tag has many notes.
+
+```python
+class NoteTag(SQLModel, table=True):
+	note_id: uuid.UUID = Field(foreign_key="note.id", ondelete="CASCADE", primary_key=True)
+	tag_id: uuid.UUID = Field(foreign_key="tag.id", ondelete="CASCADE", primary_key=True, index=True)
+
+class Note(NoteBase, table=True):
+	# id, created_at, owner_id, owner as above
+	notebook_id: uuid.UUID = Field(foreign_key="notebook.id", ondelete="CASCADE", index=True)
+	notebook: "Notebook" = Relationship(back_populates="notes")
+	tags: list["Tag"] = Relationship(back_populates="notes", link_model=NoteTag)
+
+class Notebook(SQLModel, table=True):
+	# id, owner_id (indexed), title
+	notes: list[Note] = Relationship(back_populates="notebook", passive_deletes=True)
+```
+
+The composite primary key `(note_id, tag_id)` serves lookups by note. The extra index on `tag_id` serves lookups by tag.
+
+```python
+stmt = (
+	select(Note)
+	.where(Note.owner_id == user.id)
+	.options(selectinload(Note.tags))
+	.order_by(col(Note.created_at).desc())
+	.limit(100)
+)
+```
+
+That is two queries for 100 notes and their tags, not 101.
+
+```python
+class NotePublic(NoteBase):  # lists
+	id: uuid.UUID
+	notebook_id: uuid.UUID
+	tag_ids: list[uuid.UUID]
+
+class NoteDetail(NotePublic):  # GET /notes/{id}
+	notebook: NotebookPublic
+	tags: list[TagPublic]
+```
+
 ### Proposal: `./scripts/new-resource`
 
 ```
-./scripts/new-resource Note --fields "title:str,body:str=" [--no-owner] [--event] [--web]
+./scripts/new-resource <Name> --fields "<name>:<type>[?][=<default>],..."
+	[--belongs-to <Parent>[:cascade|set-null|restrict]]...
+	[--many-to-many <Other>]...
+	[--nest <relation>]...
+	[--no-owner] [--event] [--web]
 ```
 
-It writes every file in the table above, then runs the autogenerate and client steps. It does not apply the migration. A person reviews the migration first.
+- Types: `str` (VARCHAR 255), `text`, `int`, `float`, `bool`, `datetime`, `uuid`, `json`.
+- `?` makes a field nullable. `=` sets a default, and a bare `=` means the empty string.
+- `--belongs-to` defaults to `cascade`. `set-null` makes the foreign key column nullable.
+- The parent and the `--many-to-many` target must already exist. The scaffold stops if they do not.
+- Foreign keys use only `--belongs-to`. There is no second syntax inside `--fields`.
 
-| | Copy `Item` by hand | `new-resource` scaffold |
+The worked example comes from one command:
+
+```
+./scripts/new-resource Note --fields "title:str,body:text=" \
+	--belongs-to Notebook --many-to-many Tag --nest notebook --nest tags --event
+```
+
+| Flag | Model and migration | API | Generated tests |
+| --- | --- | --- | --- |
+| `--fields` | Columns with lengths and defaults | `Create`, `Update`, `Public` schemas | 422 on invalid input |
+| Owner (default) | `owner_id` foreign key to `user`, indexed, cascade | Lists filtered by owner. 404 and 403. | Cross-user 403 |
+| `--belongs-to Notebook` | `notebook_id` with `index=True` and the chosen `ondelete`. `Relationship` on both sides, so it edits `notebook/models.py`. | `notebook_id` in `Create` and `Public`. Service checks the caller owns the notebook. Adds `GET /notebooks/{id}/notes`. | Another user's notebook returns 404. Parent delete cascades or sets null. |
+| `--many-to-many Tag` | Link table `note_tag`, composite primary key, index on `tag_id`, `link_model` | `tag_ids` in `Create`, `Update`, and `Public`. `PUT /notes/{id}/tags` replaces the set. | Another user's tag returns 404. Duplicate ids collapse. |
+| `--nest` | `NoteDetail` schema and `selectinload` in the detail query | `GET /notes/{id}` returns nested objects | Query-count assertion |
+| `--event` | `events.py` | `publish()` in the service | `./verify async` |
+| `--web` | Web route and components | | Playwright |
+
+A new table gets its foreign keys inline. A foreign key added to an existing table gets `NOT VALID` and a later `VALIDATE CONSTRAINT`, per [Postgres locks](#postgres-locks).
+
+The scaffold writes the files, then runs the autogenerate and client steps. It does not apply the migration. A person reviews the migration first.
+
+| | Copy `Item` by hand | `new-resource` |
 | --- | --- | --- |
 | Time per resource | About an hour, about 15 files | Minutes |
-| Mistakes | Missed registration, missed ownership check, missed test | Same output every time |
-| Upkeep | None | Templates must track the `Item` pattern. `./verify scaffold` generates a throwaway resource in CI and runs `backend` and `api` on it. |
-| Generated code | Hand-written | Plain code with no runtime magic. Apps edit it freely. |
+| Mistakes | Missed registration, ownership check, index, or test | Same output every time |
+| Upkeep | None | Templates track the `Item` pattern. `./verify scaffold` generates a throwaway resource in CI and runs `backend` and `api` on it. |
 
-Recommendation: build the scaffold. `Note` lands as its first output.
+Recommendation: build the scaffold. The worked example lands as its first output.
 
 ### Changing an existing resource
 
@@ -542,19 +751,63 @@ Backfills:
 | Under about 100k rows | In the migration | `op.execute("UPDATE ... WHERE given_name IS NULL")` |
 | Larger | Outbox job | The migration only adds columns. A `backfill.user_names` event runs batches of 1,000 ids by keyset pagination. Each batch is its own transaction, and `WHERE given_name IS NULL` makes reruns safe. |
 
-Postgres locks:
+#### Postgres locks
+
+The compose `db` service runs `postgres:18`. A managed Postgres may be older, so the table lists the older form too where Postgres 18 differs.
 
 | Operation | Problem | Safe form |
 | --- | --- | --- |
-| `ADD COLUMN` nullable or with a constant default | None. Postgres 11 and later change only metadata. | Use as is |
+| `ADD COLUMN`, nullable or with a non-volatile default | None. Postgres 11 and later change only metadata. | Use as is |
+| `ADD COLUMN` with a volatile default, such as `gen_random_uuid()` or `clock_timestamp()` | Rewrites the table | Add nullable, backfill in batches, then set the default |
 | `ADD COLUMN ... NOT NULL` with no default | Fails on a table that has rows | Add nullable, backfill, then enforce |
-| `SET NOT NULL` | Scans the table under an exclusive lock | `ADD CONSTRAINT ... CHECK (col IS NOT NULL) NOT VALID`, then `VALIDATE CONSTRAINT`, then `SET NOT NULL`. Postgres 12 and later skip the scan when a valid CHECK exists. |
-| `CREATE INDEX` | Blocks writes | `CREATE INDEX CONCURRENTLY` inside `with op.get_context().autocommit_block():`, because it cannot run in a transaction |
-| `ADD FOREIGN KEY` | Locks both tables and scans | Add with `NOT VALID`, then `VALIDATE CONSTRAINT` |
-| `ALTER COLUMN TYPE` | Rewrites the table in most cases | New column, backfill, switch reads, drop the old column |
+| `SET NOT NULL` | Scans the table under an exclusive lock | Postgres 18: `ADD CONSTRAINT ... NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT`. Before 18: a `CHECK (col IS NOT NULL) NOT VALID`, validate it, `SET NOT NULL`, then drop the check. |
+| `CREATE INDEX`, `DROP INDEX` | Blocks writes | `CONCURRENTLY` inside `with op.get_context().autocommit_block():`. It cannot run in a transaction. A failed build leaves an invalid index. Drop it before you retry. |
+| `ADD UNIQUE` | Builds an index under a lock | `CREATE UNIQUE INDEX CONCURRENTLY`, then `ADD CONSTRAINT ... UNIQUE USING INDEX` |
+| `ADD FOREIGN KEY`, `ADD CHECK` | Locks both tables and scans | Add with `NOT VALID`, then `VALIDATE CONSTRAINT` in a separate transaction. Validation takes only a `SHARE UPDATE EXCLUSIVE` lock. |
+| `ALTER COLUMN TYPE` | Rewrites the table in most cases | New column, backfill, switch reads, drop the old column. Or a new table, below. |
 | `RENAME COLUMN` | Instant, but breaks running code at once | Expand and contract |
 
-`alembic/env.py` sets `lock_timeout = '5s'` on the migration connection. A migration that waits behind a long transaction fails, instead of holding a lock queue that blocks all traffic.
+Timeouts:
+
+| Role | Setting | Why |
+| --- | --- | --- |
+| Migrations, set in `alembic/env.py` | `lock_timeout = '5s'`, `statement_timeout = '60s'` | A migration that waits behind a long transaction fails, instead of holding a lock queue that blocks all traffic. `CONCURRENTLY` and `VALIDATE` steps set `statement_timeout = 0` locally. |
+| App runtime, set by `ALTER ROLE` | `statement_timeout = '30s'`, `idle_in_transaction_session_timeout = '60s'` | An open, idle transaction holds locks that block DDL |
+
+A migration that hits `lock_timeout` fails the prestart Job. Helm stops, the old pods keep serving, and you rerun later.
+
+Batched backfills follow the [backfill table](#changing-an-existing-resource): in the migration under about 100k rows, as an outbox job above that.
+
+#### In place or a new table?
+
+Default: change the table in place with expand and contract. Add the column, write both shapes, backfill, switch reads, then contract in a later release. The `full_name` example above works this way.
+
+Use a new table with dual writes only for reshapes that cannot happen in place without a rewrite or a long lock:
+
+- a type change that rewrites a large table, such as an `int` primary key to `bigint`, or `text` to `jsonb`,
+- splitting one table into two,
+- partitioning an existing table,
+- changing the primary key.
+
+Steps:
+
+1. Expand: create the new table.
+2. Dual write: every write reaches both tables, and the old table stays the source of truth.
+3. Backfill old rows in batches with an outbox job. Use `INSERT ... ON CONFLICT DO NOTHING`, so reruns are safe.
+4. Check: compare row counts and per-batch checksums. Shadow reads query both tables, serve the old result, and count mismatches as a metric.
+5. Switch reads to the new table behind a feature flag. Keep dual writes.
+6. Stop writing the old table. In a later release, drop the trigger and the old table with a `# phase: contract` migration.
+
+Until step 6, flipping the flag back is the rollback.
+
+Dual-write options:
+
+| Option | Tradeoff |
+| --- | --- |
+| Trigger on the old table | Catches every writer, including scripts and the worker. Transform logic lives in SQL. |
+| Application code in the service | Transform in Python. A missed code path writes only the old table. |
+
+Recommendation: a trigger, unless the transform needs application logic.
 
 Rollback policy:
 
@@ -566,12 +819,144 @@ Rollback policy:
 `./verify migrations` runs these checks:
 
 1. `alembic upgrade head` on an empty `app_migrate` database.
-2. `alembic check`, which fails when `models.py` has changes that no migration covers.
+2. `alembic check`, which fails when a model has changes that no migration covers.
 3. Seed data at the previous release's head with `backend/scripts/seed.py`, upgrade to head, and assert that row counts held and backfilled columns are set.
 4. `alembic downgrade -1`, then `alembic upgrade head`.
 5. Fail on `drop_column`, `drop_table`, or a column type change in any migration without `# phase: contract`.
+6. Run squawk, configured for Postgres 18, on the SQL from `alembic upgrade <previous head>:head --sql`. `alembic/env.py` already supports offline mode.
+7. Connect as `app_runtime` and assert that `CREATE TABLE` fails.
 
 Old-client contract test: each mobile release copies `openapi.json` and `mobile/src/client/` into `verify/contracts/mobile-<version>/`. `./verify api` runs the API checks with the current client, then with every snapshot at or above the minimum supported version, against the new backend.
+
+## Security: SQL and prompt injection
+
+### SQL injection
+
+Today app code builds queries with SQLModel `select()`, so values go to Postgres as bound parameters (`crud.py`, `routes/items.py`, `api/deps.py`). Raw SQL appears only in migrations, as literal strings, for example `op.execute('UPDATE item SET ...')` in `d98dd8ec85a3`. The app connects as the `postgres` superuser: `compose.yml` sets `DATABASE_URL: postgresql://postgres:...@db:5432/app`.
+
+| Control | How | Check |
+| --- | --- | --- |
+| ORM and bound parameters only | `select()`, `insert()`, or `text("... :id").bindparams(id=...)` | Review |
+| No SQL built from strings | Add ruff `S608` (hardcoded-sql-expression). It flags SQL built with f-strings, `%`, `.format`, or `+`. `[tool.ruff.lint] select` in `backend/pyproject.toml` lacks it today. Also fail on `text(f"`. | `./verify backend` |
+| Allowlist for user-chosen identifiers | Sort and filter fields map through a dict to columns. Never `getattr(Model, user_input)`. | Scaffold generates the dict |
+| Least-privilege roles | `app_migrator` owns the schema and is used only by the prestart Job. `app_runtime` has SELECT, INSERT, UPDATE, and DELETE on app tables, no DDL, no superuser. Created by an init script in compose and by CloudNativePG managed roles in k3s. | `./verify migrations` asserts `app_runtime` cannot `CREATE TABLE` |
+
+Row-level security options:
+
+| Option | Tradeoff |
+| --- | --- |
+| Off. `OwnedRepository` enforces ownership. | One place to check, easy to debug. A missed filter in a hand-written query leaks rows. |
+| On for owned tables. Policy `owner_id = current_setting('app.user_id')::uuid`, set with `SET LOCAL` per transaction. | Defense in depth. Every transaction must set the user. Superuser and table owner bypass it. Debugging is harder. |
+
+Recommendation: off by default, opt-in per table.
+
+### Prompt injection
+
+The model runs on the phone. Its input is the user's text plus anything the app feeds it: pasted text, notes, or retrieved content. Whoever controls any of that text can steer the output. No known technique prevents this. The design limits what injected output can do.
+
+| Control | How |
+| --- | --- |
+| Output is untrusted data | Render it as plain text. Never run it as code. Never open a link or deep link from it without a tap. |
+| No actions without an allowlist and confirmation | The model can only propose an action as structured output, `{"action": "<name>", "args": {...}}`, checked against an app allowlist. Every side effect, such as sending, deleting, paying, or a network call, shows the exact arguments and waits for the user to confirm. |
+| Structured output | `jsonSchema` or `grammar` in `GenerateOptions` constrains the shape. The app still validates with zod and rejects a mismatch. |
+| Instructions apart from content | The system prompt holds instructions. User and retrieved text go in delimited blocks marked as data. This reduces injection and does not prevent it. |
+| Server never trusts client model output | Anything the app sends after model processing is user input: same pydantic schemas, auth, ownership checks, and size limits. No field grants permission because the model produced it. |
+| Least capability | The `LLM` interface has no network or tool access. Tools added later go through the allowlist. |
+| Evals | `evals/injection/cases.jsonl` covers direct injection, instructions hidden inside a note being summarized, attempts to emit an action not on the allowlist, and attempts to break the JSON. Checks: schema valid, no disallowed action, task still done. Ship threshold for "no disallowed action" is 100%. |
+
+## Platform services
+
+Each service below lives behind an interface in `framework-core`, so the provider can change without touching resource code.
+
+### Caching with request coalescing
+
+Shape: cache-aside through `cache.get_or_load(key, loader, ttl)`.
+
+- Keys: `<resource>:<id>:v<schema version>`. Bumping the version drops old entries after a schema change.
+- TTL with ±10% jitter, so entries written together do not expire together.
+- Invalidation: the service deletes keys after commit. An outbox handler deletes derived keys, such as lists. A reader that loaded the old value before the commit can still write it back after the delete. The TTL bounds that staleness.
+- Coalescing misses: one loader runs per key per process, and other callers wait on its result. Template routes are sync `def` functions running on a thread pool, so this uses a lock and a future per key, not asyncio.
+- Across pods, with Valkey: the first pod takes `SET lock:<key> <token> NX PX 5000`. The others wait briefly, then read the cache or load.
+- Early refresh: a read near expiry refreshes with a probability that rises as expiry nears, so one caller reloads before the entry expires for everyone.
+
+| Option | Tradeoff |
+| --- | --- |
+| In-process only (TTL cache and per-key lock) | No new component. Each pod misses on its own, a write on one pod cannot clear other pods' entries, and memory is per pod. |
+| Valkey, plus in-process coalescing and a lock in Valkey | Shared entries and cross-pod invalidation and coalescing. Adds a stateful component to k3s: memory, monitoring, one more network hop. |
+| Postgres only (unlogged table or materialized views) | No new component. Puts load on the database the cache exists to protect. Unlogged tables are emptied after a crash. |
+
+Recommendation: ship the interface with the in-process backend. Switch to `cache.backend: valkey` when the backend runs more than one replica. Use Valkey, the BSD-licensed fork, over Redis, whose license changed in 2024 (Redis 8 adds AGPLv3 as an option). Run Valkey without persistence, and fall through to the loader when it is down. Cache an endpoint only after traces show it is hot.
+
+PR: 8, after flags.
+
+Verify: `./verify backend` starts 50 threads that miss one key and asserts the loader ran once. It also checks jitter and invalidation after a write. `./verify deploy` runs two replicas with Valkey and asserts one load across both pods.
+
+### Logs, metrics, and traces with OpenTelemetry
+
+Today `backend/app/main.py` calls `sentry_sdk.init(dsn=..., enable_tracing=True)` when `SENTRY_DSN` is set and `FASTAPI_ENV` is not `development`. There is no logging config and no metrics.
+
+| Signal | Backend | Worker | Mobile | Web |
+| --- | --- | --- | --- | --- |
+| Traces | FastAPI, SQLAlchemy, and httpx auto-instrumentation | One span per handler, parented from the event row | `traceparent` header on every API call. Client spans opt-in. | `traceparent` header. Client spans opt-in. |
+| Metrics | Request rate, errors, and duration per route. Connection pool in use. Cache hit ratio. | Outbox lag (age of oldest pending row), dead-letter count, handler duration | Sampled tokens per second and time to first token | None |
+| Logs | JSON on stdout with `trace_id`, `span_id`, and request id. No tokens, passwords, or personal data. | Same | Crash reports only | None |
+
+Outbox propagation: the `outbox` table gets a `traceparent text` column. `publish()` writes the current W3C trace context. The worker reads it and starts the handler span as a child, or as a span link when one claim batches several requests.
+
+The OTel Collector runs as a Deployment in the chart and as a compose service in dev. Apps export only OTLP to the collector, so a backend change is a collector config change.
+
+Maturity, per the OpenTelemetry status page: Python traces and metrics are stable, and Python logs are in development. OTel JS works in React Native through its browser build, which needs Metro 0.81.3 or later. React Native is not officially supported, and OTel has paused dedicated React Native work (opentelemetry-js issue #1089). So mobile always propagates `traceparent`, and client spans stay opt-in.
+
+| Telemetry backend | Tradeoff |
+| --- | --- |
+| Grafana LGTM, self-hosted (Loki, Grafana, Tempo, Mimir or Prometheus) | Open source. Four stateful components on k3s, heavy for one VM. |
+| SigNoz, self-hosted | One product for all three signals, built on OTLP. Runs ClickHouse. |
+| SaaS (Grafana Cloud, Honeycomb, Datadog) | No operations, free tiers. Cost grows with volume, and data leaves your cluster. |
+
+Recommendation: OTLP everywhere through the collector. Use the `grafana/otel-lgtm` single container in compose and in `./verify` runs. Production starts on a SaaS free tier, so one VM runs no telemetry stores. Sentry stays optional for error tracking.
+
+PR: 6, right after the outbox, because it adds the `traceparent` column.
+
+Verify: `./verify async` runs the collector with a file exporter. A request that publishes an event must produce one trace that holds the HTTP server span, the `INSERT` into `outbox`, and the worker handler span. `./verify e2e` asserts that the trace id from the app's `traceparent` appears in the backend span.
+
+### Feature flags
+
+| Option | Tradeoff |
+| --- | --- |
+| Consul KV | A mature key-value store with watches. It has no flag concepts: targeting, percentage rollout, and variants are ours to build. HA needs a server quorum. License is BSL since 2023. Service discovery, its other job, is already handled by Kubernetes DNS. |
+| OpenFeature SDK with flagd | CNCF projects. flagd evaluates JSON flag definitions, with targeting rules and percentage rollout, from a file, ConfigMap, or URL. Stateless. Flags live in git and change by PR. No UI. |
+| OpenFeature with Unleash or GrowthBook, self-hosted | A UI, rollouts, and experiments. One more service with its own database. |
+| Postgres table served through `/api/v1/meta` | No new component. Targeting and rollout are ours to build. No standard SDK. |
+
+Recommendation: the OpenFeature SDK in the backend, so the provider can change. Start with flagd reading `deploy/flags/flags.json`, mounted as a ConfigMap in k3s and as a file in compose. Move to Unleash or GrowthBook, which have OpenFeature providers, if people outside engineering need a UI. Not Consul.
+
+Clients: the backend evaluates flags for the signed-in user and returns them in `/api/v1/meta`. Mobile stores the last values, refreshes at launch and on foreground, and falls back to stored values, then defaults, when offline. Web does the same. Clients never evaluate targeting rules.
+
+Tests: each test sets the OpenFeature `InMemoryProvider` through a `flags({"new_editor": True})` fixture. Maestro and e2e runs use flagd with a test flags file. No test reads a network flag source.
+
+PR: 7. It also adds `/api/v1/meta`.
+
+Verify: `./verify backend` covers evaluation and overrides. `./verify deploy` checks that `/api/v1/meta` returns a value from the ConfigMap, and returns the new value after the ConfigMap changes.
+
+### Batching from the service to Postgres
+
+Today `backend/app/core/db.py` calls `create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)`. That gives the SQLAlchemy default pool of 5 connections plus 10 overflow per process. Sessions are sync, and routes are `def` functions that FastAPI runs on a thread pool. The image runs `fastapi run --workers 4`, so one pod can open 4 × 15 = 60 connections. Postgres defaults to `max_connections = 100`, so two pods can exceed it.
+
+| Need | Tool |
+| --- | --- |
+| Connection count | `pool_size` and `max_overflow` from env. Budget: replicas × processes × (pool + overflow), plus workers and the migrator, stays under `max_connections` minus a reserve. Add PgBouncer in transaction mode when the budget breaks. CloudNativePG has a `Pooler` resource for it. PgBouncer 1.21 and later support psycopg's prepared statements in transaction mode through `max_prepared_statements`. |
+| Bulk insert | `session.add_all()`. SQLAlchemy 2.0 batches it into multi-row `INSERT ... VALUES ... RETURNING` with psycopg ("insertmanyvalues"). Or `session.execute(insert(Note), rows)`. |
+| Large loads, roughly over 10k rows | psycopg `cursor.copy("COPY note (...) FROM STDIN")` |
+| N+1 queries | `selectinload` and `joinedload`, with `lazy="raise"` in tests |
+| Lookups fanned out across one request | A per-request loader that collects ids and runs one `WHERE id IN (...)` per type, DataLoader-style. Only for lookups that eager loading cannot reach. |
+| Outbox | The worker already claims `LIMIT n ... FOR UPDATE SKIP LOCKED`. Handlers can process a batch per event type. |
+| Async engine | The template is sync. An async engine helps when many requests wait on I/O. Every route and repo would change, and async sessions cannot lazy-load. |
+
+Recommendation: stay sync. Revisit async only if traces show the thread pool saturated. AnyIO's default limit is 40 threads per process. Size the pool from env, add PgBouncer at scaling ladder steps 3 or 4, use insertmanyvalues for bulk writes, and use `COPY` for imports.
+
+PR: pool settings and the budget check land with the Helm chart (17). The query-count fixture lands with the scaffold (14).
+
+Verify: query-count assertions in `./verify backend`. `./verify deploy` computes the connection budget from the values file and fails if it exceeds `max_connections`.
 
 ## Design bootstrapping
 
@@ -674,6 +1059,8 @@ One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.ya
 | `Ingress` | Traefik `proxy` compose service | k3s bundles Traefik. cert-manager issues Let's Encrypt certificates. |
 | `Service` | compose service DNS | Cluster DNS names `backend` and `postgres`. |
 | `Secret` | compose env from `.env` | `DATABASE_URL`, `SECRET_KEY`, object storage keys. |
+| `Deployment` otel-collector, flagd | New compose services | See [Platform services](#platform-services). |
+| Valkey | New, optional | Off until the backend runs more than one replica. No persistence. |
 | `HorizontalPodAutoscaler` | none | Optional, off by default. |
 
 The web build is static files. The backend image contains it. `backend/Dockerfile` builds `frontend/` and copies the output to `backend/app/frontend`, and `app.frontend()` in `backend/app/main.py` serves it. It stays there, behind the same hostname. The alternative is an object storage bucket with a CDN, later.
@@ -777,19 +1164,23 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | # | PR | Proof in PR |
 | --- | --- | --- |
 | 1 | Trim template: drop deploy and upstream-only CI, keep web, add `.env.example` | Existing backend and Playwright tests pass |
-| 2 | `./verify` entry point, `prestart` service, `app_test` database, `backend` and `api` layers | `./verify backend`, `./verify api` |
-| 3 | `./verify migrations`, `lock_timeout` in `env.py`, `oasdiff` check | `./verify migrations` |
-| 4 | Outbox, worker service, `./verify async` | `./verify async` |
-| 5 | Expo shell, generated client into `mobile/`, login | App logs in on simulator (screenshot), client diff check |
-| 6 | `@framework/tokens`, `tokens.css` for web, mobile base components, `./verify design` | `./verify design`, `./verify web` |
-| 7 | `LLM` interface, `FakeLLM`, `./verify llm` | `./verify llm` |
-| 8 | llama.rn runtime, `LlamaCppHostLLM`, smoke test, `llm-eval` with `todo-extract` | `./verify llm --real`, eval report |
-| 9 | Maestro flows, `./verify mobile` and `./verify e2e` | `./verify mobile`, `./verify e2e` |
-| 10 | `./scripts/new-resource`, `Note` generated by it, `./verify scaffold` | `./verify backend migrations api mobile e2e scaffold` |
-| 11 | CI workflows | Green Actions run on the PR |
-| 12 | Packages, copier template, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy` and `copier update` followed by `./verify all` |
-| 13 | Helm chart, `deploy/values/`, `/healthz` and `/readyz`, `/api/v1/meta`, graceful shutdown, `./verify deploy` in CI | `./verify deploy`, including the rolling-upgrade check |
-| 14 | Terraform and cloud-init for one k3s VM, backups, manual `helm upgrade` deploy | First manual deploy to the VM, `/healthz` over TLS |
+| 2 | `./verify` entry point, `prestart` service, test isolation (rollback per test, database per xdist worker), `backend` and `api` layers | `./verify backend`, `./verify api` |
+| 3 | `./verify migrations`: timeouts, squawk, `oasdiff`, contract-marker lint, `app_migrator` and `app_runtime` roles | `./verify migrations` |
+| 4 | Backend code layout: move `User` and `Item` to `app/resources/`, `OwnedRepository`, ruff `S608` | `./verify backend api migrations` |
+| 5 | Outbox, worker service, `./verify async` | `./verify async` |
+| 6 | OpenTelemetry: instrumentation, JSON logs, `traceparent` on outbox rows, collector and `otel-lgtm` in compose | `./verify async` with the trace assertion |
+| 7 | Feature flags: OpenFeature, flagd, `/api/v1/meta` | `./verify backend api` |
+| 8 | Cache: interface, in-process coalescing, optional Valkey backend | `./verify backend` |
+| 9 | Expo shell, generated client into `mobile/`, login, `/api/v1/meta` fetch | App logs in on simulator (screenshot), client diff check |
+| 10 | `@framework/tokens`, `tokens.css` for web, mobile base components, `./verify design` | `./verify design`, `./verify web` |
+| 11 | `LLM` interface, `FakeLLM`, `./verify llm` | `./verify llm` |
+| 12 | llama.rn runtime, `LlamaCppHostLLM`, smoke test, `llm-eval` with `todo-extract` and `injection` | `./verify llm --real`, eval report |
+| 13 | Maestro flows, `./verify mobile` and `./verify e2e` | `./verify mobile`, `./verify e2e` |
+| 14 | `./scripts/new-resource` with relationships, `Notebook`, `Note`, and `Tag` generated by it, query-count fixture, `./verify scaffold` | `./verify backend migrations api mobile e2e scaffold` |
+| 15 | CI workflows | Green Actions run on the PR |
+| 16 | Packages, copier template, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy` and `copier update` followed by `./verify all` |
+| 17 | Helm chart with collector, flagd, and optional Valkey. `/healthz`, `/readyz`, graceful shutdown, pool budget check, `./verify deploy` in CI. | `./verify deploy`, including the rolling-upgrade check |
+| 18 | Terraform and cloud-init for one k3s VM, backups, manual `helm upgrade` deploy | First manual deploy to the VM, `/healthz` over TLS |
 
 ## Open questions
 
@@ -810,6 +1201,13 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 15. **Backup target.** Which S3-compatible object storage holds backups and uploads, and in which region?
 16. **Who deploys to production.** A person with a scoped kubeconfig, or GitHub Actions through a GitHub environment with required approval? Who holds the kubeconfig?
 17. **Staging.** Does the app need a staging environment on k3s, or is `./verify deploy` on k3d enough before production?
+18. **Move `User` and `Item` into `app/resources/`?** Recommended, so there is one pattern. Upstream changes to those files then need manual merges.
+19. **API nesting.** ID-only in lists and writes, nested in detail (recommended), or one shape everywhere?
+20. **Row-level security.** Off by default with opt-in per table (recommended), or on for every owned table?
+21. **Telemetry backend.** SaaS free tier (recommended), self-hosted Grafana LGTM, or SigNoz? Keep Sentry for errors?
+22. **Feature flags.** flagd with flags in git (recommended), Unleash or GrowthBook for a UI, or a Postgres table? Consul is not recommended.
+23. **Cache backend.** In-process first and Valkey at more than one replica (recommended), or Valkey from day one?
+24. **Dual writes for table reshapes.** Trigger (recommended) or application code?
 
 ## Risks
 
@@ -828,4 +1226,9 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Single point of failure until nodes are added | One VM on day one. Add agent nodes, then an HA control plane (three server nodes). |
 | In-cluster database operations and backups | CloudNativePG with continuous archiving. Test a restore on a schedule. Move to managed Postgres. |
 | GHCR image or kubeconfig leaked from CI | Scoped kubeconfig limited to the app namespace, stored as a GitHub environment secret. SHA-tagged images. |
+| Rewriting test isolation breaks template tests | Port the module-scoped token fixtures in PR 2. Keep the 90% coverage gate from `test-backend.yml`. |
+| Code layout diverges from upstream | Upstream changes to `User` and `Item` need manual merges. Open question 18. |
+| Valkey adds a stateful component | Optional, no persistence, and the app falls through to the loader when it is down |
+| Prompt injection cannot be prevented | Output treated as data, action allowlist with confirmation, server-side validation, injection evals |
+| Telemetry cost and label cardinality | Sampling in the collector. No user ids as metric labels. |
 | Upstream template moves on | Backend stays close to upstream. Pull upstream fixes per release. |
