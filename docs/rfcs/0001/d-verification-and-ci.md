@@ -23,7 +23,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
 | `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox. Asserts the app's `traceparent` trace id reaches the backend. With workflows, one smoke test against a real Temporal server. | compose, simulator |
-| `deploy` | Throwaway k3d cluster: build and load image, `helm install`, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, upgrade with rolling update, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm |
+| `deploy` | Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. Throwaway k3d cluster: build and load image, `helm install`, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, upgrade with rolling update, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
 | `all` | Every enabled layer except `llm-eval`, `--real`, and `--visual`. Disabled features print `SKIP`. See [Feature selection](f-upgrades-and-feature-selection.md#feature-selection). | Everything |
 

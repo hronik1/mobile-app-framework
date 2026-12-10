@@ -116,14 +116,13 @@ Terraform, or OpenTofu, creates the VM, DNS records, and firewall. cloud-init in
 
 Decision: support AWS, GCP, and Azure with Terraform or OpenTofu. AWS is the default.
 
-One module interface, three implementations. Each root module takes the same inputs and returns the same outputs, so an environment differs only in which implementation it calls.
+One module interface, with one implementation per cloud. Only the AWS implementation exists now. Each root module takes the same inputs and returns the same outputs, so an environment differs only in which implementation it calls.
 
 ```
 infra/terraform/
 ├── modules/
-│   ├── aws/       # EC2 (Graviton), Route 53, S3
-│   ├── gcp/       # slot: README with the module contract, no code yet
-│   └── azure/     # slot: README with the module contract, no code yet
+│   └── aws/       # the only cloud module: EC2 (Graviton), Route 53, S3
+├── contract/      # contract.yaml: inputs and outputs every cloud module implements
 └── envs/
     └── <env>/     # picks one module, sets region and size
 ```
@@ -148,13 +147,13 @@ Verification per cloud, stated honestly:
 | Cloud | Verified in CI |
 | --- | --- |
 | AWS | Fully. Real deploy with the prod module, nightly and on PRs that touch `infra/` or `deploy/`, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification). |
-| GCP, Azure | `terraform validate` and `terraform plan` only. No real deploy, so drift in provider behavior or cloud-init on these clouds is found only when someone deploys there. |
+| GCP, Azure | No module exists. A future module is verified on that cloud before it counts as supported, see below. |
 
 The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys.
 
 #### Module contract and where it lives
 
-Decision: co-build the multi-cloud Terraform module contract inside this repo, under `infra/terraform/modules/`. It has a hard boundary:
+Decision: co-build the multi-cloud Terraform module contract inside this repo, under `infra/terraform/`. It has a hard boundary:
 
 - No references to app code or app names. Inputs and outputs are the table above.
 - Its own README and examples under `infra/terraform/`.
@@ -162,11 +161,27 @@ Decision: co-build the multi-cloud Terraform module contract inside this repo, u
 
 It is proven on AWS first. When a second project needs it, extract it to its own repo with `git filter-repo`, which keeps its history. After that, the framework consumes it by git tag.
 
-Decision: design a well-defined place for the GCP and Azure modules, and defer writing them.
+Decision: only `infra/terraform/modules/aws/` exists, cleanly modular. No `gcp/` or `azure/` directories are created now. A new cloud is added later as a sibling `modules/<cloud>/`.
 
-- `infra/terraform/modules/gcp/` and `infra/terraform/modules/azure/` exist as slots. Each holds a README that states the module contract: the inputs and outputs every cloud module must implement, from the table above. They hold no code.
-- A slot is written when an app needs that cloud.
-- A cloud counts as supported only once its module passes `./verify cloud` on that cloud. Passing `terraform validate` and `plan` is not enough.
+**Contract file.** One machine-readable file, `infra/terraform/contract/contract.yaml`, declares the inputs and outputs every cloud module must implement: name, type, required or optional, and description. YAML is picked over JSON because it allows comments and stays readable by hand, and over a Terraform-only spec because a small script and `terraform test` can both read YAML (`yamldecode`).
+
+- A `terraform test` in `infra/terraform/modules/aws/` asserts that the AWS module matches the contract exactly: no missing inputs or outputs, and no extra outputs that the chart consumes.
+- The single cloud-neutral contract doc is generated from this file, not handwritten, so it cannot go stale.
+- The generated doc states where a new cloud goes: a sibling `modules/<cloud>/` that passes the same contract test and `./verify cloud` on that cloud before it counts as supported.
+
+**Leak lint.** A CI lint fails on AWS-specific identifiers outside `infra/terraform/modules/aws/`. It scans the Helm chart, app code, and compose. Patterns include:
+
+- `aws_` resources in Terraform
+- `AWS_` environment variables
+- `arn:aws`
+- `amazonaws.com`
+- ALB and EBS annotations
+- IMDS endpoints (`169.254.169.254`)
+- `boto3` imports
+
+A small explicit allowlist covers intentional cases, such as the S3 client inside the `Storage` backend and the `./verify cloud` probes. The chart consumes only contract outputs. App storage goes only through the `Storage` interface, see [Object storage](h-platform-services.md#object-storage).
+
+The lint is a step in `./verify deploy`, because that layer already checks the chart and needs no cluster for this step. It runs in CI on every PR. It lands in PR 20 with the Terraform module.
 
 PR: 20.
 
