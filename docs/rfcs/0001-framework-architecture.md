@@ -169,7 +169,7 @@ flowchart TB
 - Kafka or any replayable event log. Debezium into Kafka is future work.
 - Search and extra Postgres extensions in v1. v1 designs the slots. v1.1 ships them.
 - Publishing packages to npm or PyPI. That needs Brent's approval first.
-- Deploying to GCP or Azure for real. Their Terraform modules are checked by `validate` and `plan` only. AWS is the default and is deployed nightly.
+- Deploying to GCP or Azure for real. AWS is the default and is deployed nightly. Whether the GCP and Azure modules are written in v1 is open, see open question 17.
 
 ## Decisions and appendices
 
@@ -183,8 +183,8 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Verification and CI | [D. Verification and CI](0001/d-verification-and-ci.md) | One `./verify` entry point per layer. GitHub Actions runs the layers. k3d cannot show security groups or IAM. `./verify cloud` runs in a sandbox AWS account, nightly and on PRs that touch `infra/` or `deploy/`, with network and IAM probes. Environment parity: digest-pinned images, pinned toolchains, tests inside containers, multi-arch images (arm64 and amd64), and `./verify doctor`. Small-box and large-runner tiers. A skipped layer is never a pass. |
 | Clients (mobile, web), UI design system, starting a new app | [E. Clients and design](0001/e-clients-and-design.md) | Expo dev build for mobile. Trimmed web client stays. `@framework/tokens` as one source. `StyleSheet` with generated tokens on mobile. |
 | Upgrades for older apps, feature selection at creation | [F. Upgrades and feature selection](0001/f-upgrades-and-feature-selection.md) | Hybrid: versioned packages for runtime code, `copier update` for the scaffold. Feature questions in `copier.yml`. |
-| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default.  Pod IAM by self-hosted OIDC issuer with one IAM role per ServiceAccount, plus IMDSv2 hop limit 1. |
-| Platform services: cache, OpenTelemetry, feature flags, batching | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. |
+| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default. The module contract is co-built in `infra/terraform/modules/` with a hard boundary, proven on AWS, and extracted with `git filter-repo` when a second project needs it.  Pod IAM by self-hosted OIDC issuer with one IAM role per ServiceAccount, plus IMDSv2 hop limit 1. |
+| Platform services: cache, OpenTelemetry, feature flags, batching, object storage | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. Object storage behind our `Storage` interface, obstore recommended, direct mobile uploads by signed URL. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
 
@@ -226,7 +226,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 6 | Jobs without a domain write, `@schedule` scheduler with `dedupe_key` | `./verify async` with a fake clock |
 | 7 | OpenTelemetry: instrumentation, JSON logs, `traceparent` on outbox rows, collector and `otel-lgtm` in compose | `./verify async` with the trace assertion |
 | 8 | Feature flags: OpenFeature, flagd, `/api/v1/meta` | `./verify backend api` |
-| 9 | Cache: interface, in-process coalescing, optional Valkey backend | `./verify backend` |
+| 9 | Cache: interface, in-process coalescing, optional Valkey backend. Object storage: `Storage` interface, obstore, in-memory fake, MinIO in compose | `./verify backend` |
 | 10 | Workflows: Temporal wiring, `start_workflow`, `app/workflows/`, workflow worker, compose `temporal` | `./verify async` with workflow tests |
 | 11 | Expo shell, generated client into `mobile/`, login, `/api/v1/meta` fetch | App logs in on simulator (screenshot), client diff check |
 | 12 | `@framework/tokens`, `tokens.css` for web, mobile base components, `./verify design` | `./verify design`, `./verify web` |
@@ -237,7 +237,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 17 | CI workflows, multi-arch images (arm64 and amd64) with buildx, CI on the prod arch, triggers for `./verify cloud` and Terraform static checks on PRs that touch `infra/` or `deploy/` | Green Actions run on the PR |
 | 18 | Packages, copier template with feature questions, `enable-feature` and `disable-feature`, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy`, then an answer-change round trip, then `./verify all` |
 | 19 | Helm chart with collector, flagd, optional Valkey, Temporal objects, and `postgres.image`. `/healthz`, `/readyz`, graceful shutdown, pool budget check, `./verify deploy` in CI. | `./verify deploy`, including the rolling-upgrade check |
-| 20 | Terraform multi-cloud modules (AWS, GCP, Azure) and cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
+| 20 | Terraform module contract and AWS module in `infra/terraform/modules/`, GCP and Azure modules only if open question 17 says so, cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
 | 21 | v1.1: extension image, `Database` extensions, pgvector | `./verify migrations backend deploy` |
 | 22 | v1.1: `SearchIndex`, Postgres backend, OpenSearch backend, `./verify search` | `./verify search`, `./verify search --real` |
 
@@ -259,6 +259,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 14. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
 15. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
 16. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
+17. **GCP and Azure Terraform modules in v1.** Write them in v1, checked by `validate` and `plan` only, or defer them until an app needs them? Recommendation, not chosen by Brent: keep the contract, defer writing the GCP and Azure modules, because validate-only modules rot.
 
 ## Risks
 

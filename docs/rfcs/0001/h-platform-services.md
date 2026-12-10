@@ -93,3 +93,45 @@ Recommendation: stay sync. Revisit async only if traces show the thread pool sat
 PR: pool settings and the budget check land with the Helm chart (19). The query-count fixture lands with the scaffold (16).
 
 Verify: query-count assertions in `./verify backend`. `./verify deploy` computes the connection budget from the values file and fails if it exceeds `max_connections`.
+
+### Object storage
+
+The stateless invariants in [appendix G](g-deployment-and-scaling.md#stateless-invariants) say uploads go to object storage behind one interface, `put`, `get`, `delete`, and signed URLs. This section defines that interface. Clouds differ: GCS and Azure Blob are not the S3 API, see [Clouds](g-deployment-and-scaling.md#clouds).
+
+The framework owns a small `Storage` interface:
+
+```python
+class Storage(Protocol):
+	async def put(self, key: str, data: bytes, content_type: str) -> None: ...
+	async def get(self, key: str) -> bytes: ...
+	async def delete(self, key: str) -> None: ...
+	async def list(self, prefix: str) -> list[str]: ...
+	async def presign_upload(self, key: str, ttl: timedelta, content_type: str, max_bytes: int | None = None) -> SignedUrl: ...
+	async def presign_download(self, key: str, ttl: timedelta) -> SignedUrl: ...
+```
+
+Upload flow: the mobile app asks the API for an upload URL, uploads directly to storage with the signed URL, then calls a confirm endpoint. The API records the object key after confirm. A storage event that confirms uploads is a later option.
+
+| Backend for `Storage` | Tradeoff |
+| --- | --- |
+| obstore (Python bindings for Rust `object_store`) | S3, GCS, Azure, local, and in-memory stores. Async API. Signed URLs for S3, GCS, and Azure. No boto3 or cloud SDKs. |
+| boto3 or aioboto3 | S3 API only. Covers AWS, R2, MinIO, and the GCS S3-compatible endpoint, not Azure. |
+| fsspec | Filesystem-shaped API. Signed URL support differs per backend. |
+| Apache Libcloud | Broad provider coverage. Synchronous. |
+
+Recommendation: obstore.
+
+Findings from the obstore docs and tracker:
+
+- **Signed URLs:** `obstore.sign(store, method, paths, expires_in)` exists, with `SignCapableStore = AzureStore | GCSStore | S3Store` ([obstore sign API](https://developmentseed.org/obstore/latest/api/sign/)). So S3, GCS, and Azure can sign. `LocalStore` and `MemoryStore` cannot.
+- **Web identity:** the authentication page lists AWS WebIdentity, which needs `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` ([obstore authentication](https://developmentseed.org/obstore/latest/authentication/)). The S3 config documents `role_arn` and `web_identity_token_file` ([obstore AWS S3 API](https://developmentseed.org/obstore/latest/api/store/aws/)). This matches the pod IAM design in [appendix G](g-deployment-and-scaling.md#iam-for-pods-on-k3s).
+- **Open issue:** obstore issue [#411](https://github.com/developmentseed/obstore/issues/411) reports a regression with web identity credentials (a TLS certificate error) from version 0.5.0. It was open when checked. `./verify cloud` must prove web identity works with the pinned obstore version.
+- **Constraints on signed uploads:** `sign` takes only a method, paths, and expiry. The docs show no way to bind a content type or a maximum size into the signed URL. Presigned POST policies can carry those constraints on S3, but obstore's support for them was not checked. Until checked, the API enforces size and type at confirm time, by reading the object's metadata.
+
+Tests and verify:
+
+- An in-memory fake (`MemoryStore` behind `Storage`, with fake signed URLs) for unit tests.
+- MinIO in compose and CI as a local S3.
+- `./verify cloud` exercises real S3 with per-ServiceAccount IAM: the API role can write the uploads prefix, not the backups prefix.
+
+PR: 9, next to the cache interface.

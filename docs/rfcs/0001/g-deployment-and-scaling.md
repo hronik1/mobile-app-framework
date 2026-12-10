@@ -53,7 +53,7 @@ Every backend and worker pod can restart, move to another node, or be replaced b
 | --- | --- |
 | Config comes only from env | `backend/app/core/config.py` reads settings with pydantic-settings. Keep it that way. |
 | No state on local disk | Pods have no persistent volumes. |
-| Uploads go to S3-compatible object storage | The template has no upload code. Add storage behind one interface, `put`, `get`, `delete`, and signed URLs, so the provider can change. |
+| Uploads go to S3-compatible object storage | The template has no upload code. Add storage behind one interface, `Storage`, so the provider can change. See [Object storage](h-platform-services.md#object-storage). |
 | Health and readiness endpoints | `GET /api/v1/utils/health-check/` exists but returns `true` without touching the database. Add `/healthz` at the root for liveness, with the same behavior. Add `/readyz`, which runs `SELECT 1`. Keep `/api/v1/utils/health-check/`, because the compose healthcheck and `test-docker-compose.yml` call it. A pod that cannot reach Postgres leaves rotation. |
 | Workers scale by row locking | `FOR UPDATE SKIP LOCKED` lets any number of worker replicas claim different rows. |
 | Images built in CI, pushed to GHCR, tagged by git SHA | `values.image.tag` selects the version. Tags are immutable. `latest` is not used. |
@@ -151,6 +151,18 @@ Verification per cloud, stated honestly:
 | GCP, Azure | `terraform validate` and `terraform plan` only. No real deploy, so drift in provider behavior or cloud-init on these clouds is found only when someone deploys there. |
 
 The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys.
+
+#### Module contract and where it lives
+
+Decision: co-build the multi-cloud Terraform module contract inside this repo, under `infra/terraform/modules/`. It has a hard boundary:
+
+- No references to app code or app names. Inputs and outputs are the table above.
+- Its own README and examples under `infra/terraform/`.
+- Its own checks: `./verify cloud` and the static checks.
+
+It is proven on AWS first. When a second project needs it, extract it to its own repo with `git filter-repo`, which keeps its history. After that, the framework consumes it by git tag.
+
+Open: whether the GCP and Azure modules are written in v1 (checked by `validate` and `plan` only) or deferred until an app needs them. See open question 17.
 
 PR: 20.
 
