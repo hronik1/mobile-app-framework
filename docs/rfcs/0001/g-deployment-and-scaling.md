@@ -147,12 +147,82 @@ Verification per cloud, stated honestly:
 
 | Cloud | Verified in CI |
 | --- | --- |
-| AWS | Fully. Nightly real deploy with the prod module, see [Nightly real deploy](d-verification-and-ci.md#nightly-real-deploy). |
+| AWS | Fully. Real deploy with the prod module, nightly and on PRs that touch `infra/` or `deploy/`, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification). |
 | GCP, Azure | `terraform validate` and `terraform plan` only. No real deploy, so drift in provider behavior or cloud-init on these clouds is found only when someone deploys there. |
 
 The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys.
 
 PR: 20.
+
+### Cloud infrastructure drift: network and IAM
+
+k3d runs k3s inside Docker on one machine. It has no VPC, no security groups, no IAM, no EBS, and no cloud load balancer. By construction it cannot catch a wrong security group rule, an over-broad IAM policy, or a missing route. `./verify deploy` proves the chart. Only a real cloud deploy proves the cloud. That is what `./verify cloud` is for, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification).
+
+#### k3s ports
+
+Inbound rules from the k3s docs ([docs.k3s.io/installation/requirements](https://docs.k3s.io/installation/requirements), "Inbound Rules for K3s Nodes"):
+
+| Protocol | Port | Source | Destination | Description in the docs |
+| --- | --- | --- | --- | --- |
+| TCP | 2379-2380 | Servers | Servers | Required only for HA with embedded etcd |
+| TCP | 6443 | Agents | Servers | K3s supervisor and Kubernetes API Server |
+| UDP | 8472 | All nodes | All nodes | Required only for Flannel VXLAN |
+| TCP | 10250 | All nodes | All nodes | Kubelet metrics and API |
+| UDP | 51820 | All nodes | All nodes | Required only for Flannel WireGuard with IPv4 |
+| UDP | 51821 | All nodes | All nodes | Required only for Flannel WireGuard with IPv6 |
+| TCP | 5001 | All nodes | All nodes | Required only for the embedded distributed registry (Spegel) |
+| TCP | 6443 | All nodes | All nodes | Required only for the embedded distributed registry (Spegel) |
+
+The docs say kubelet traffic runs through a reverse tunnel from agents to the server, and that 10250 between nodes is needed if you use the metrics server. They also warn that the VXLAN port must not be exposed to the world. The same page lists Traefik nowhere, because it is a workload.
+
+Two k3s settings are assumed, not checked: Traefik is the bundled ingress and takes 80 and 443 on the node, and the k3s service load balancer (klipper) is disabled in favor of Traefik. Confirm both in PR 19.
+
+Security group design, AWS:
+
+| Rule | Ports | Source |
+| --- | --- | --- |
+| Public web | TCP 80, 443 | Internet (0.0.0.0/0) |
+| SSH, if used | TCP 22 | Admin CIDR only |
+| Kubernetes API | TCP 6443 | The node security group itself (all nodes), admin CIDR if needed |
+| Kubelet | TCP 10250 | The node security group itself |
+| Flannel VXLAN | UDP 8472 | The node security group itself |
+| etcd, HA only | TCP 2379-2380 | Server nodes' security group |
+
+Postgres (5432), flagd, and Temporal (7233) are ClusterIP services. They have no node port and no load balancer, so no security group rule exposes them. The probes below check that this holds.
+
+#### IAM for pods on k3s
+
+k3s has no built-in equivalent of EKS IRSA. Options:
+
+| Option | Tradeoff |
+| --- | --- |
+| (a) Shared EC2 instance profile | Every pod on the node gets the node's permissions. No per-workload least privilege. |
+| (b) Static keys in Secrets | Per-workload, but long-lived keys that leak through backups and logs, and must be rotated by hand. |
+| (c) Self-hosted OIDC issuer | The k3s API server signs service-account tokens with a public issuer URL. The issuer's discovery document and JWKS are published to a public S3 bucket. An IAM OIDC provider trusts that issuer. One IAM role per ServiceAccount, assumed with `AssumeRoleWithWebIdentity`. Short-lived credentials, no stored keys. |
+
+Decision: (c), plus IMDSv2 with hop limit 1, so pods cannot fall back to the node role.
+
+How it is wired, from a published k3s walkthrough ([blog.wlami.com, Oct 2026](https://blog.wlami.com/posts/2026-10-30-k3s-aws-oidc/)):
+
+- k3s config drop-in with `kube-apiserver-arg+`: `service-account-issuer=<bucket URL>`, a second `service-account-issuer=https://kubernetes.default.svc.cluster.local`, and `service-account-jwks-uri=<bucket URL>/openid/v1/jwks`. The first issuer signs new tokens. All listed issuers stay accepted, so old tokens keep working. Use the `+` form so the drop-in appends instead of replacing other API server flags.
+- No admission webhook is needed. The chart writes a projected `serviceAccountToken` volume with `audience: sts.amazonaws.com`, and sets `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`. AWS SDKs read these from the default credential chain. `amazon-eks-pod-identity-webhook` is an alternative that injects them.
+- The role trust policy pins `sub` to `system:serviceaccount:<namespace>:<name>` and `aud` to `sts.amazonaws.com`, with `StringEquals`. No wildcards.
+
+Caveats found:
+
+- **Public issuer.** STS must fetch the discovery document and JWKS over HTTPS with a publicly trusted certificate. A public S3 bucket serves both. They are public keys, not secrets.
+- **Creation order.** IAM reads the discovery document when the OIDC provider is created. The two objects must exist first.
+- **Key rotation and rebuilds.** The JWKS in S3 is a copy. If the cluster's service-account signing key changes, for example after rebuilding the server, STS rejects new tokens until the copy is updated. Existing credentials stay valid for up to an hour. A check compares `kubectl get --raw /openid/v1/jwks` with the S3 copy and alerts on a difference.
+- **Bucket deletion.** S3 bucket names are global. If the bucket is deleted while the IAM OIDC provider still trusts its URL, someone else could recreate the name and publish their own key. Delete the OIDC provider before the bucket, and protect both from accidental destroy.
+- **Bucket writes.** Anyone who can write the JWKS can make AWS accept their tokens. Only the deploy role may write.
+- **Node compromise.** Root on the node can read the signing key and mint tokens for any service account.
+- **IMDS hop limit.** AWS docs say a hop limit of 1 can stop containers from reaching instance metadata, because the container adds a hop. EKS Auto Mode sets 1 for this reason. Two things still reach it: pods with `hostNetwork: true`, and processes on the node. Keep the node role minimal, and forbid `hostNetwork` for app pods.
+- **k3s restart.** Changing the issuer restarts k3s, a few seconds without an API server. Running pods are not touched.
+
+GCP and Azure equivalents, one line each:
+
+- GCP: Workload Identity Federation. Register the cluster's OIDC issuer in a workload identity pool, uploading the JWKS for a self-hosted cluster ([Google docs](https://cloud.google.com/iam/docs/workload-identity-federation-with-kubernetes)).
+- Azure: Microsoft Entra Workload ID. For self-managed clusters, publish the discovery document and JWKS to a public endpoint and set the API server issuer flags ([Azure docs](https://azure.github.io/azure-workload-identity/docs/installation/self-managed-clusters/oidc-issuer.html)).
 
 ### Deploy flow
 

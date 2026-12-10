@@ -85,20 +85,67 @@ RAM per layer is an estimate, to be measured in PR 2.
 
 A layer the box cannot run prints `SKIP` with the reason, for example `verify deploy  SKIP  needs 4 GB RAM, box has 1.8 GB`. A `SKIP` is never a pass. `./verify all` exits nonzero if a required layer was skipped, unless `--allow-skip` is passed. Layers of disabled features also print `SKIP`, as in [Feature selection](f-upgrades-and-feature-selection.md#feature-selection), and do not count as required.
 
-### Nightly real deploy
+### Nightly and per-PR cloud verification
 
-`./verify cloud` is a separate layer from `./verify deploy`. `deploy` uses a throwaway k3d cluster. `cloud` uses a real cloud VM.
+`./verify cloud` is a separate layer from `./verify deploy`. `deploy` uses a throwaway k3d cluster. `cloud` uses real AWS resources. k3d cannot show security groups, IAM, or their interplay with k3s, see [Cloud infrastructure drift](g-deployment-and-scaling.md#cloud-infrastructure-drift-network-and-iam).
 
-1. Provision an ephemeral AWS VM with the prod Terraform module in `infra/terraform/modules/aws`.
+When it runs: nightly, and on every PR that touches `infra/` or `deploy/`.
+
+Where: a separate sandbox AWS account. It uses the exact prod Terraform module in `infra/terraform/modules/aws`. Only account-level variables differ: account, DNS zone, bucket names, and size.
+
+Shape: 2 nodes, 1 server and 1 agent, so inter-node security group rules are exercised. Day-one production is one node, so the sandbox runs one node more than production.
+
+Steps:
+
+1. `terraform apply` the prod module in the sandbox account.
 2. Deploy the commit's image SHA with `helm upgrade --install`.
 3. Run `./verify e2e` against it, over its DNS name and TLS.
-4. Destroy everything.
+4. Run the network probes and the IAM probes below.
+5. Destroy everything.
 
-`e2e` drives the app on a simulator, so the nightly job needs a runner with macOS or KVM. The cloud VM only hosts the backend.
+`e2e` drives the app on a simulator, so the job needs a runner with macOS or KVM. The cloud VMs only host the backend.
 
-Destroy runs in an always-run step, also on failure. Every resource gets a TTL tag, and a scheduled cleanup deletes tagged resources older than the TTL, so a failed destroy cannot leak a VM. Cost: one small Graviton VM and its storage for the length of one run per night. The exact cost is not estimated here. GCP and Azure are not deployed this way, see [Clouds](g-deployment-and-scaling.md#clouds).
+Cleanup: destroy runs in an always-run step, also on failure. Every resource gets a TTL tag. A scheduled leak sweeper, for example `aws-nuke`, deletes tagged resources older than the TTL, and it is configured to run only in the sandbox account. Cost: two small Graviton VMs and their storage for the length of one run, per night and per matching PR. The exact cost is not estimated here. GCP and Azure are not deployed this way, see [Clouds](g-deployment-and-scaling.md#clouds).
 
-PR: `doctor` and the SKIP rules in PR 2, multi-arch images in PR 17, `./verify cloud` in PR 20.
+#### Network probes
+
+Each probe tries a TCP or UDP connection and expects success or failure. A probe that gets the opposite result fails the layer.
+
+| Probe | From | Target | Expect |
+| --- | --- | --- | --- |
+| Web | Outside, the CI runner | 80, 443 on the public address | Open |
+| Cluster ports from internet | Outside | 6443, 10250, 8472/udp, Postgres 5432, flagd, Temporal 7233 | Not reachable |
+| Kubernetes API between nodes | Agent node | Server node, 6443 | Open |
+| Kubelet between nodes | Each node | The other node, 10250 | Open |
+| Flannel VXLAN between nodes | Each node | The other node, 8472/udp | Open |
+| etcd | Server nodes | 2379-2380 | Open only with HA etcd. Day one has one server, so this probe is skipped. |
+
+"Inside" probes run from a pod with host networking on each node, or over SSH. Postgres, flagd, and Temporal are ClusterIP services, so "from internet" means their ports on the node addresses. The port list is in [k3s ports](g-deployment-and-scaling.md#k3s-ports).
+
+#### IAM probes
+
+Each probe runs inside a pod that uses the role under test, and asserts both allowed and denied actions. A denied action that succeeds fails the layer.
+
+| Role | Must succeed | Must fail |
+| --- | --- | --- |
+| API | Read and write objects under its uploads prefix | Read or write the backups prefix. Delete backups. |
+| CloudNativePG backup | Write the backups prefix | Write or delete outside the backups prefix. Touch uploads. |
+| Worker | Only what its handlers need | Everything else it might reach |
+| Any pod | Use its own role through the OIDC issuer | Get credentials from the node role through IMDS |
+
+#### Static checks
+
+On every PR that touches `infra/`:
+
+- `terraform validate`
+- `tflint`
+- `checkov` or `trivy config`
+- IAM policy validation with IAM Access Analyzer `validate-policy`
+- `terraform plan`, posted to the PR
+
+These catch syntax, schema, and known misconfiguration. They do not prove that AWS enforces the result. LocalStack is not trusted for IAM or security group enforcement and is not used as proof.
+
+PR: `./verify cloud`, the probes, and the static checks in PR 20. The CI triggers for PRs that touch `infra/` go in the CI PR, 17, if it lands first, otherwise in PR 20.
 
 ## CI
 
@@ -111,6 +158,7 @@ GitHub Actions.
 | `mobile`, `e2e` | Every PR | `macos-latest` |
 | `deploy` | PRs that touch `deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
-| `cloud` | Nightly, AWS only | `ubuntu-latest` runner drives Terraform. The VM is arm64. |
+| `cloud` | Nightly, and PRs that touch `infra/` or `deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
+| Terraform static checks | PRs that touch `infra/` | `ubuntu-latest` |
 
 Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.

@@ -180,10 +180,10 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Repo layout, backend, database provisioning, test isolation, data model workflows (resources, relationships, scaffold, migrations) | [A. Backend and data](0001/a-backend-and-data.md) | Folder per resource, with a small generic base for standard operations. Test isolation by rollback per test, inside a database per xdist worker. Change tables in place with expand and contract. Dual writes by trigger. |
 | Async: outbox handlers, scheduled jobs, durable workflows | [B. Async and workflows](0001/b-async-and-workflows.md) | Outbox `@handler` by default. Temporal for durable workflows. In-worker scheduler for scheduled jobs. |
 | On-device LLM and LLM quality evaluation | [C. LLM and evals](0001/c-llm-and-evals.md) | One `LLM` interface with `FakeLLM`, `LlamaRnLLM`, and `LlamaCppHostLLM`. Evals score each task and gate regressions. |
-| Verification and CI | [D. Verification and CI](0001/d-verification-and-ci.md) | One `./verify` entry point per layer. GitHub Actions runs the layers. Environment parity: digest-pinned images, pinned toolchains, tests inside containers, multi-arch images (arm64 and amd64), and `./verify doctor`. Small-box and large-runner tiers. A skipped layer is never a pass. |
+| Verification and CI | [D. Verification and CI](0001/d-verification-and-ci.md) | One `./verify` entry point per layer. GitHub Actions runs the layers. k3d cannot show security groups or IAM. `./verify cloud` runs in a sandbox AWS account, nightly and on PRs that touch `infra/` or `deploy/`, with network and IAM probes. Environment parity: digest-pinned images, pinned toolchains, tests inside containers, multi-arch images (arm64 and amd64), and `./verify doctor`. Small-box and large-runner tiers. A skipped layer is never a pass. |
 | Clients (mobile, web), UI design system, starting a new app | [E. Clients and design](0001/e-clients-and-design.md) | Expo dev build for mobile. Trimmed web client stays. `@framework/tokens` as one source. `StyleSheet` with generated tokens on mobile. |
 | Upgrades for older apps, feature selection at creation | [F. Upgrades and feature selection](0001/f-upgrades-and-feature-selection.md) | Hybrid: versioned packages for runtime code, `copier update` for the scaffold. Feature questions in `copier.yml`. |
-| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default. |
+| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default.  Pod IAM by self-hosted OIDC issuer with one IAM role per ServiceAccount, plus IMDSv2 hop limit 1. |
 | Platform services: cache, OpenTelemetry, feature flags, batching | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
@@ -195,7 +195,9 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | Former # | Topic | Decision | Details |
 | --- | --- | --- | --- |
 | 12 | Mobile styling | `StyleSheet` with generated tokens now. Revisit NativeWind when 5.x is stable. | [E](0001/e-clients-and-design.md) |
+| 13 | Cloud provider | AWS, GCP, and Azure through Terraform or OpenTofu. AWS is the default: EC2 Graviton, Route 53, S3, RDS later. | [G](0001/g-deployment-and-scaling.md#clouds) |
 | 14 | Postgres day one | In-cluster Postgres with CloudNativePG backups. | [G](0001/g-deployment-and-scaling.md) |
+| 15 | Backup target | S3 on AWS, or each cloud's native object storage (GCS, Azure Blob). Region is set by the `region` input. | [G](0001/g-deployment-and-scaling.md#clouds) |
 | 18 | Code layout | Move `User` and `Item` into `app/resources/`. | [A](0001/a-backend-and-data.md) |
 | 19 | API nesting | ID-only in lists and writes, nested in detail. | [A](0001/a-backend-and-data.md) |
 | 20 | Row-level security | Off by default, opt-in per table. | [J](0001/j-security.md) |
@@ -209,8 +211,6 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | 28 | Temporal packaging and UI | Our minimal templates. Temporal UI by `port-forward` only. | [B](0001/b-async-and-workflows.md) |
 | 29 | Postgres extensions | One custom Postgres image everywhere. Who generates pgvector embeddings stays open. | [I](0001/i-search-and-extensions.md) |
 | 30 | Search backend | Postgres full text search first. Whether OpenSearch is managed or in-cluster, and the v1.1 date, stay open. | [I](0001/i-search-and-extensions.md) |
-| 12 (list before this revision) | Cloud provider | AWS, GCP, and Azure through Terraform or OpenTofu. AWS is the default: EC2 Graviton, Route 53, S3, RDS later. | [G](0001/g-deployment-and-scaling.md#clouds) |
-| 13 (list before this revision) | Backup target | S3 on AWS, or each cloud's native object storage (GCS, Azure Blob). Region is set by the `region` input. | [G](0001/g-deployment-and-scaling.md#clouds) |
 
 ## PR stack
 
@@ -234,10 +234,10 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 14 | llama.rn runtime, `LlamaCppHostLLM`, smoke test, `llm-eval` with `todo-extract` and `injection` | `./verify llm --real`, eval report |
 | 15 | Maestro flows, `./verify mobile` and `./verify e2e`, including the Temporal smoke | `./verify mobile`, `./verify e2e` |
 | 16 | `./scripts/new-resource` with relationships, `Notebook`, `Note`, and `Tag` generated by it, query-count fixture, `./verify scaffold` | `./verify backend migrations api mobile e2e scaffold` |
-| 17 | CI workflows, multi-arch images (arm64 and amd64) with buildx, CI on the prod arch | Green Actions run on the PR |
+| 17 | CI workflows, multi-arch images (arm64 and amd64) with buildx, CI on the prod arch, triggers for `./verify cloud` and Terraform static checks on PRs that touch `infra/` or `deploy/` | Green Actions run on the PR |
 | 18 | Packages, copier template with feature questions, `enable-feature` and `disable-feature`, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy`, then an answer-change round trip, then `./verify all` |
 | 19 | Helm chart with collector, flagd, optional Valkey, Temporal objects, and `postgres.image`. `/healthz`, `/readyz`, graceful shutdown, pool budget check, `./verify deploy` in CI. | `./verify deploy`, including the rolling-upgrade check |
-| 20 | Terraform multi-cloud modules (AWS, GCP, Azure) and cloud-init for one k3s VM, backups, manual `helm upgrade` deploy, nightly `./verify cloud` on AWS | First manual deploy to the VM, `/healthz` over TLS, one nightly AWS run |
+| 20 | Terraform multi-cloud modules (AWS, GCP, Azure) and cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
 | 21 | v1.1: extension image, `Database` extensions, pgvector | `./verify migrations backend deploy` |
 | 22 | v1.1: `SearchIndex`, Postgres backend, OpenSearch backend, `./verify search` | `./verify search`, `./verify search --real` |
 
@@ -290,6 +290,9 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Search index drifts from Postgres | Versioned upserts, full reindex with alias swap, and contract tests. Eventual lag is stated, not hidden. |
 | Extension image drift or a failed upgrade | One image, pinned by digest, built in CI. Undeclared extensions fail `./verify migrations`. |
 | Toggling a feature conflicts with edited files | The round-trip test in `./verify scaffold`. Conflicts are resolved by a person, as with any `copier update`. |
+| Cloud infra drift that k3d cannot show: security groups, IAM, and their interplay with k3s | `./verify cloud` in a sandbox AWS account with the prod module, on 2 nodes, nightly and per infra PR. Network and IAM probes, positive and negative. |
+| OIDC issuer bucket misconfigured, or signing key rotated | Bucket policy allows public read of two objects only. Delete the OIDC provider before the bucket. A check compares the cluster JWKS with the S3 copy and alerts. |
+| Sandbox account drifts from the prod account | Same Terraform module, only account variables differ. Static checks on both. Review the prod plan before apply. |
 | Nightly cloud deploy costs money and can leak resources | Always-run destroy, TTL tags with scheduled cleanup, small Graviton VM. |
 | GCP and Azure modules rot without real deploys | `terraform validate` and `plan` in CI catch syntax and schema errors only. Deploy once by hand before relying on either cloud. |
 | A dependency has no arm64 build | Multi-arch build fails in CI. Find a replacement or build from source. |
