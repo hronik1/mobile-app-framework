@@ -42,7 +42,7 @@ PR: 22 (v1.1).
 
 ### Postgres extensions
 
-The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS. The backend LLM path is out of scope, so open question 16 asks who generates embeddings.
+The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS. The backend LLM path is out of scope, so open question 14 asks who generates embeddings.
 
 | Piece | Design |
 | --- | --- |

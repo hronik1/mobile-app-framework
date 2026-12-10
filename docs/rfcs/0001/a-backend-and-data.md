@@ -34,8 +34,9 @@ mobile-app-framework/
 ├── deploy/
 │   ├── chart/               # Helm chart: api, worker, prestart Job, Postgres, flagd, Temporal, ingress
 │   ├── values/              # ci.yaml, staging.yaml, prod.yaml
-│   ├── flags/               # flags.json for flagd
-│   └── terraform/           # VM, DNS, firewall. cloud-init installs k3s.
+│   └── flags/               # flags.json for flagd
+├── infra/
+│   └── terraform/           # modules/aws, gcp, azure. cloud-init installs k3s.
 ├── copier.yml               # scaffold template config and feature questions
 ├── .env.example             # committed. .env is generated and gitignored.
 ├── scripts/                 # generate-client.sh, new-resource, init-env
@@ -81,7 +82,7 @@ Two developers do not clobber each other, because each runs their own compose st
 | k3d cluster | `./verify deploy` run | Name `verify-<sha>-<run id>` |
 | Simulators | Developer | Maestro drives the local simulator |
 | GHCR images | Shared | Immutable SHA tags, never overwritten |
-| Staging cluster | Shared | If it exists. See open question 15. |
+| Staging cluster | Shared | If it exists. See open question 13. |
 | Eval baselines | Shared | `evals/*/baseline.json` in git. Changed only by PR. |
 | Object storage | Shared per environment | One bucket or prefix per environment |
 

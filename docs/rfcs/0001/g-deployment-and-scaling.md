@@ -110,7 +110,49 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 
 ### Node provisioning
 
-Terraform, or OpenTofu, creates the VM, DNS records, and firewall. cloud-init installs k3s and sets the join token. Templates use provider-agnostic module boundaries until the cloud is chosen. Each cloud still needs its own provider block and resource types.
+Terraform, or OpenTofu, creates the VM, DNS records, and firewall. cloud-init installs k3s and sets the join token. See [Clouds](#clouds) for the module layout and the three providers.
+
+### Clouds
+
+Decision: support AWS, GCP, and Azure with Terraform or OpenTofu. AWS is the default.
+
+One module interface, three implementations. Each root module takes the same inputs and returns the same outputs, so an environment differs only in which implementation it calls.
+
+```
+infra/terraform/
+├── modules/
+│   ├── aws/       # EC2 (Graviton), Route 53, S3
+│   ├── gcp/       # Compute Engine, Cloud DNS, GCS
+│   └── azure/     # Virtual Machines, Azure DNS, Blob
+└── envs/
+    └── <env>/     # picks one module, sets region and size
+```
+
+| | Inputs | Outputs |
+| --- | --- | --- |
+| Module interface | `region`, `size`, `arch` (`arm64` or `amd64`), `ssh_public_keys`, `dns_zone` | `node_ip`, kubeconfig fetch command, `bucket`, `dns_name` |
+
+cloud-init is one shared template, rendered with the join token and the k3s version. It is identical on all three clouds. Only the VM, DNS, firewall, and bucket resources differ per cloud.
+
+| Concern | AWS (default) | GCP | Azure |
+| --- | --- | --- | --- |
+| VM | EC2 on Graviton (arm64), to match Brent's M-series Mac | Compute Engine, arm64 (Axion) or amd64 | Virtual Machines, arm64 (Cobalt) or amd64 |
+| DNS | Route 53 | Cloud DNS | Azure DNS |
+| Backups and uploads | S3 | Cloud Storage (GCS) | Azure Blob Storage |
+| Managed Postgres, later | RDS for PostgreSQL | Cloud SQL for PostgreSQL | Azure Database for PostgreSQL |
+
+Object storage: each cloud uses its native service. CloudNativePG's Barman Cloud backup supports Amazon S3, Google Cloud Storage, and Azure Blob Storage, in the built-in support and in the Barman Cloud plugin. GCS and Azure Blob are not the S3 API, so the app's upload interface, which the stateless invariants describe as S3-compatible, needs a GCS or Azure Blob client for those clouds. Built-in Barman Cloud support in CloudNativePG is deprecated since 1.26 and removed in 1.32, so use the plugin.
+
+Verification per cloud, stated honestly:
+
+| Cloud | Verified in CI |
+| --- | --- |
+| AWS | Fully. Nightly real deploy with the prod module, see [Nightly real deploy](d-verification-and-ci.md#nightly-real-deploy). |
+| GCP, Azure | `terraform validate` and `terraform plan` only. No real deploy, so drift in provider behavior or cloud-init on these clouds is found only when someone deploys there. |
+
+The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys.
+
+PR: 20.
 
 ### Deploy flow
 
