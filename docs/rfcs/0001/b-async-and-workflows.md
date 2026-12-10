@@ -121,7 +121,7 @@ Scheduled jobs enqueue outbox rows on a cron, so retries, dead-lettering, and tr
 | In-worker scheduler | `@schedule("0 3 * * *")` next to the handler. The worker that holds `pg_try_advisory_lock` enqueues a row with `dedupe_key = "<job>:<scheduled time>"` and `ON CONFLICT DO NOTHING`, so a double fire inserts one row. Works the same in compose, CI, and k3s, and a test can drive it with a fake clock. Adds a loop and one held connection to the worker. Minute resolution. After downtime it enqueues only the latest missed run. |
 | Kubernetes `CronJob` | The chart renders one per schedule. It runs `python -m app.enqueue <job>`, which calls the same `publish()`. Kubernetes keeps run history. Compose and CI have no equivalent, so dev and prod differ. Schedules sit in chart values, away from the handler. |
 
-Recommendation: the in-worker scheduler. Both options call the same `publish()`.
+Decision: the in-worker scheduler. Both options call the same `publish()`.
 
 ### Durable workflows
 
@@ -137,7 +137,7 @@ Recommendation: the in-worker scheduler. Both options call the same `publish()`.
 | Tracing | `temporalio.contrib.opentelemetry` interceptor on client and worker. Its source marks it experimental. | Prometheus metrics. I did not find an OpenTelemetry tracing integration. |
 | License | Server MIT. | Apache 2.0. |
 
-Recommendation: Temporal.
+Decision: Temporal.
 
 - Workflows are Python in the same repo and tests, with types, a time-skipping test environment, and replay checks.
 - It fits a single VM in the small-deployment shape, and its state lives in the Postgres we already back up with point-in-time recovery.

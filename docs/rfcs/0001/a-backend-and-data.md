@@ -81,7 +81,7 @@ Two developers do not clobber each other, because each runs their own compose st
 | k3d cluster | `./verify deploy` run | Name `verify-<sha>-<run id>` |
 | Simulators | Developer | Maestro drives the local simulator |
 | GHCR images | Shared | Immutable SHA tags, never overwritten |
-| Staging cluster | Shared | If it exists. See open question 17. |
+| Staging cluster | Shared | If it exists. See open question 15. |
 | Eval baselines | Shared | `evals/*/baseline.json` in git. Changed only by PR. |
 | Object storage | Shared per environment | One bucket or prefix per environment |
 
@@ -127,7 +127,7 @@ Today `backend/app/crud.py` holds the user functions and `create_item`. `backend
 | B. Folder per resource | `app/resources/<name>/` with `models.py`, `schemas.py`, `repo.py`, `service.py`, `routes.py`, `events.py` | One folder per resource. The scaffold writes one folder, and deleting a resource deletes it. Larger diff from upstream for `User` and `Item`. |
 | C. Generic repository | `Repository[ModelT, CreateT, UpdateT]` in `framework-core`, one subclass per resource | Removes the repeated get, list, create, update, and delete code. Complex queries are still hand-written, and the generics hide some SQL. |
 
-Recommendation: B, with a small C base for the standard operations.
+Decision: B, with a small C base for the standard operations.
 
 ```
 backend/app/resources/
@@ -242,7 +242,7 @@ Nesting options:
 | Nested everywhere | One call per screen. Large payloads, N+1 risk, and nested shapes are hard to change compatibly. |
 | ID-only in lists and writes, nested in detail | One call for a detail screen. Lists stay small. |
 
-Recommendation: ID-only in lists and writes, nested in `GET /<resource>/{id}`. Never nest one-to-many collections. Page them at their own endpoint, such as `GET /notebooks/{id}/notes`.
+Decision: ID-only in lists and writes, nested in `GET /<resource>/{id}`. Never nest one-to-many collections. Page them at their own endpoint, such as `GET /notebooks/{id}/notes`.
 
 Ownership across foreign keys: when a request sets `notebook_id` or `tag_ids`, the service loads each one with `get_owned`. Without that check, a user can attach a note to another user's notebook by guessing its id.
 
@@ -422,7 +422,7 @@ Dual-write options:
 | Trigger on the old table | Catches every writer, including scripts and the worker. Transform logic lives in SQL. |
 | Application code in the service | Transform in Python. A missed code path writes only the old table. |
 
-Recommendation: a trigger, unless the transform needs application logic.
+Decision: a trigger, unless the transform needs application logic.
 
 Rollback policy:
 

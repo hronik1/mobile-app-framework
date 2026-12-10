@@ -20,7 +20,7 @@ Row-level security options:
 | Off. `OwnedRepository` enforces ownership. | One place to check, easy to debug. A missed filter in a hand-written query leaks rows. |
 | On for owned tables. Policy `owner_id = current_setting('app.user_id')::uuid`, set with `SET LOCAL` per transaction. | Defense in depth. Every transaction must set the user. Superuser and table owner bypass it. Debugging is harder. |
 
-Recommendation: off by default, opt-in per table.
+Decision: off by default, opt-in per table.
 
 ### Prompt injection
 

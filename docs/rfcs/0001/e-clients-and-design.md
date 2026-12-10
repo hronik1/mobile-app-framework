@@ -50,7 +50,7 @@ Mobile styling options:
 | Tamagui | No. It has its own token and theme system. | Stable, and targets web too | Its own compiler and component library, which duplicates shadcn on web |
 | `StyleSheet` with generated tokens | Same values, not class names | Built into React Native | About 9 base components written by hand. No class-name parity with web. |
 
-Recommendation: `StyleSheet` with generated tokens. It adds no dependency and works with the current Expo SDK. Revisit NativeWind when 5.x moves to the npm `latest` tag. Tokens stay the source either way, so a later move happens one component at a time.
+Decision: `StyleSheet` with generated tokens. It adds no dependency and works with the current Expo SDK. Revisit NativeWind when 5.x moves to the npm `latest` tag. Tokens stay the source either way, so a later move happens one component at a time.
 
 ### Starting a new app
 

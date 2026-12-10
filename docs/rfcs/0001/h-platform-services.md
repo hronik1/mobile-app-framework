@@ -21,7 +21,7 @@ Shape: cache-aside through `cache.get_or_load(key, loader, ttl)`.
 | Valkey, plus in-process coalescing and a lock in Valkey | Shared entries and cross-pod invalidation and coalescing. Adds a stateful component to k3s: memory, monitoring, one more network hop. |
 | Postgres only (unlogged table or materialized views) | No new component. Puts load on the database the cache exists to protect. Unlogged tables are emptied after a crash. |
 
-Recommendation: ship the interface with the in-process backend. Switch to `cache.backend: valkey` when the backend runs more than one replica. Use Valkey, the BSD-licensed fork, over Redis, whose license changed in 2024 (Redis 8 adds AGPLv3 as an option). Run Valkey without persistence, and fall through to the loader when it is down. Cache an endpoint only after traces show it is hot.
+Decision: ship the interface with the in-process backend. Switch to `cache.backend: valkey` when the backend runs more than one replica. Use Valkey, the BSD-licensed fork, over Redis, whose license changed in 2024 (Redis 8 adds AGPLv3 as an option). Run Valkey without persistence, and fall through to the loader when it is down. Cache an endpoint only after traces show it is hot.
 
 PR: 9, after flags.
 
@@ -49,7 +49,7 @@ Maturity, per the OpenTelemetry status page: Python traces and metrics are stabl
 | SigNoz, self-hosted | One product for all three signals, built on OTLP. Runs ClickHouse. |
 | SaaS (Grafana Cloud, Honeycomb, Datadog) | No operations, free tiers. Cost grows with volume, and data leaves your cluster. |
 
-Recommendation: OTLP everywhere through the collector. Use the `grafana/otel-lgtm` single container in compose and in `./verify` runs. Production starts on a SaaS free tier, so one VM runs no telemetry stores. Sentry stays optional for error tracking.
+Decision: OTLP everywhere through the collector. Use the `grafana/otel-lgtm` single container in compose and in `./verify` runs. Production starts on a SaaS free tier, so one VM runs no telemetry stores. Sentry stays optional for error tracking.
 
 PR: 7, after the outbox, which already carries the `traceparent` column.
 
@@ -64,7 +64,7 @@ Verify: `./verify async` runs the collector with a file exporter. A request that
 | OpenFeature with Unleash or GrowthBook, self-hosted | A UI, rollouts, and experiments. One more service with its own database. |
 | Postgres table served through `/api/v1/meta` | No new component. Targeting and rollout are ours to build. No standard SDK. |
 
-Recommendation: the OpenFeature SDK in the backend, so the provider can change. Start with flagd reading `deploy/flags/flags.json`, mounted as a ConfigMap in k3s and as a file in compose. Move to Unleash or GrowthBook, which have OpenFeature providers, if people outside engineering need a UI. Not Consul.
+Decision: the OpenFeature SDK in the backend, so the provider can change. Start with flagd reading `deploy/flags/flags.json`, mounted as a ConfigMap in k3s and as a file in compose. Move to Unleash or GrowthBook, which have OpenFeature providers, if people outside engineering need a UI. Not Consul.
 
 Clients: the backend evaluates flags for the signed-in user and returns them in `/api/v1/meta`. Mobile stores the last values, refreshes at launch and on foreground, and falls back to stored values, then defaults, when offline. Web does the same. Clients never evaluate targeting rules.
 

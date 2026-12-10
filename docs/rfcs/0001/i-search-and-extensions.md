@@ -34,7 +34,7 @@ Backends:
 | Elasticsearch | The same capabilities. The default distribution uses the Elastic License 2.0, and the source is also under SSPL and, since 2024, AGPLv3. Prefer OpenSearch on license grounds. |
 | Debezium for sync | Replaces the per-write events with CDC. Needs Kafka Connect. Revisit with Kafka. |
 
-Recommendation: ship `SearchIndex` with two backends. The default answer to the copier question is `postgres`, because it may be enough and costs nothing to run. Move a resource to OpenSearch when you need facets, typo tolerance, or relevance tuning beyond what `ts_rank` gives, or when search queries load the primary. The interface lets one resource move at a time.
+Decision: ship `SearchIndex` with two backends. The default answer to the copier question is `postgres`, because it may be enough and costs nothing to run. Move a resource to OpenSearch when you need facets, typo tolerance, or relevance tuning beyond what `ts_rank` gives, or when search queries load the primary. The interface lets one resource move at a time.
 
 Verify: `./verify search` runs the contract tests on `FakeSearch` and on `PostgresSearch` against compose on every PR. A write then a query finds the row. A delete removes it. Reordered events leave the newest version. A reindex during writes loses nothing. `--real` repeats them on OpenSearch nightly.
 
@@ -42,7 +42,7 @@ PR: 22 (v1.1).
 
 ### Postgres extensions
 
-The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS. The backend LLM path is out of scope, so open question 29 asks who generates embeddings.
+The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS. The backend LLM path is out of scope, so open question 16 asks who generates embeddings.
 
 | Piece | Design |
 | --- | --- |
@@ -54,4 +54,4 @@ The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS
 | Lint | `./verify migrations` fails on any `CREATE EXTENSION` in a migration. It also migrates a database that has only the declared extensions, so an undeclared use fails with "type does not exist". |
 | Managed Postgres later | Check the provider's extension allowlist and versions before the move. |
 
-Alternative: CloudNativePG ImageVolume extensions, with a stock Postgres image plus small extension images. It needs Postgres 18, containerd 2.1 or later, and Kubernetes 1.35 (feature gate on 1.33 and 1.34). Compose cannot mount image volumes, so compose and k3s would run different artifacts. Recommendation: one custom image now. Revisit when the k3s release defaults to ImageVolume.
+Alternative: CloudNativePG ImageVolume extensions, with a stock Postgres image plus small extension images. It needs Postgres 18, containerd 2.1 or later, and Kubernetes 1.35 (feature gate on 1.33 and 1.34). Compose cannot mount image volumes, so compose and k3s would run different artifacts. Decision: one custom image now. Revisit when the k3s release defaults to ImageVolume.

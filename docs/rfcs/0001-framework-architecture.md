@@ -173,9 +173,9 @@ flowchart TB
 
 ## Decisions and appendices
 
-Each appendix holds the full text of its area. This table lists where each area is and what it recommends.
+Each appendix holds the full text of its area. This table lists where each area is and what it decides.
 
-| Area | Appendix | Recommendation in the appendix |
+| Area | Appendix | Decision in the appendix |
 | --- | --- | --- |
 | Repo layout, backend, database provisioning, test isolation, data model workflows (resources, relationships, scaffold, migrations) | [A. Backend and data](0001/a-backend-and-data.md) | Folder per resource, with a small generic base for standard operations. Test isolation by rollback per test, inside a database per xdist worker. Change tables in place with expand and contract. Dual writes by trigger. |
 | Async: outbox handlers, scheduled jobs, durable workflows | [B. Async and workflows](0001/b-async-and-workflows.md) | Outbox `@handler` by default. Temporal for durable workflows. In-worker scheduler for scheduled jobs. |
@@ -187,6 +187,28 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Platform services: cache, OpenTelemetry, feature flags, batching | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
+
+### Decided from open questions
+
+Brent approved these recommendations, so they are now decisions. The number is the former open-question number.
+
+| Former # | Topic | Decision | Details |
+| --- | --- | --- | --- |
+| 12 | Mobile styling | `StyleSheet` with generated tokens now. Revisit NativeWind when 5.x is stable. | [E](0001/e-clients-and-design.md) |
+| 14 | Postgres day one | In-cluster Postgres with CloudNativePG backups. | [G](0001/g-deployment-and-scaling.md) |
+| 18 | Code layout | Move `User` and `Item` into `app/resources/`. | [A](0001/a-backend-and-data.md) |
+| 19 | API nesting | ID-only in lists and writes, nested in detail. | [A](0001/a-backend-and-data.md) |
+| 20 | Row-level security | Off by default, opt-in per table. | [J](0001/j-security.md) |
+| 21 | Telemetry backend | SaaS free tier. Sentry stays optional for errors. | [H](0001/h-platform-services.md) |
+| 22 | Feature flags | flagd with flags in git, behind the OpenFeature SDK. | [H](0001/h-platform-services.md) |
+| 23 | Cache backend | In-process first, Valkey at more than one replica. | [H](0001/h-platform-services.md) |
+| 24 | Dual writes for table reshapes | Trigger, unless the transform needs application logic. | [A](0001/a-backend-and-data.md) |
+| 25 | Workflow engine | Temporal. Workflows stay opt-in: `async` defaults to `outbox`. | [B](0001/b-async-and-workflows.md) |
+| 26 | Temporal storage | Two databases in the existing CloudNativePG cluster on day one. | [B](0001/b-async-and-workflows.md) |
+| 27 | Scheduler | In-worker `@schedule`. | [B](0001/b-async-and-workflows.md) |
+| 28 | Temporal packaging and UI | Our minimal templates. Temporal UI by `port-forward` only. | [B](0001/b-async-and-workflows.md) |
+| 29 | Postgres extensions | One custom Postgres image everywhere. Who generates pgvector embeddings stays open. | [I](0001/i-search-and-extensions.md) |
+| 30 | Search backend | Postgres full text search first. Whether OpenSearch is managed or in-cluster, and the v1.1 date, stay open. | [I](0001/i-search-and-extensions.md) |
 
 ## PR stack
 
@@ -230,26 +252,13 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 9. **Client support window.** How long must the backend serve an old mobile build before the minimum version moves up and forces an update? This sets how long expand and contract takes.
 10. **Backfill threshold.** Is 100k rows the right cutoff between a backfill in the migration and an outbox job?
 11. **Scaffold defaults.** Should `new-resource` generate a web page by default, or only with `--web`?
-12. **Mobile styling.** Accept `StyleSheet` with tokens now and revisit NativeWind when 5.x is stable, or adopt the NativeWind RC today for class-name parity with web?
-13. **Cloud provider.** Which provider hosts the VM, DNS, and later managed Postgres? Terraform and cloud-init stay provider-agnostic until then.
-14. **Postgres day one.** In-cluster Postgres with CloudNativePG backups (recommended), or managed Postgres from day one? Managed costs more but removes database operations.
-15. **Backup target.** Which S3-compatible object storage holds backups and uploads, and in which region?
-16. **Who deploys to production.** A person with a scoped kubeconfig, or GitHub Actions through a GitHub environment with required approval? Who holds the kubeconfig?
-17. **Staging.** Does the app need a staging environment on k3s, or is `./verify deploy` on k3d enough before production?
-18. **Move `User` and `Item` into `app/resources/`?** Recommended, so there is one pattern. Upstream changes to those files then need manual merges.
-19. **API nesting.** ID-only in lists and writes, nested in detail (recommended), or one shape everywhere?
-20. **Row-level security.** Off by default with opt-in per table (recommended), or on for every owned table?
-21. **Telemetry backend.** SaaS free tier (recommended), self-hosted Grafana LGTM, or SigNoz? Keep Sentry for errors?
-22. **Feature flags.** flagd with flags in git (recommended), Unleash or GrowthBook for a UI, or a Postgres table? Consul is not recommended.
-23. **Cache backend.** In-process first and Valkey at more than one replica (recommended), or Valkey from day one?
-24. **Dual writes for table reshapes.** Trigger (recommended) or application code?
-25. **Workflow engine.** Temporal (recommended) or Conductor OSS? Workflows stay opt-in: `async` defaults to `outbox`.
-26. **Temporal storage.** Two databases in the existing CloudNativePG cluster (recommended for day one), or its own cluster from the start?
-27. **Scheduler.** In-worker `@schedule` (recommended) or Kubernetes `CronJob`?
-28. **Temporal packaging.** Our minimal templates (recommended) or the upstream chart as a subchart? Also: Temporal UI by `port-forward` only (recommended), or on the ingress behind auth?
-29. **Extensions.** One custom Postgres image everywhere (recommended) or CloudNativePG ImageVolume extensions? Who generates pgvector embeddings, given that the backend LLM path is a non-goal?
-30. **Search.** Postgres full text search first (recommended), or OpenSearch from the start? If OpenSearch, managed or in the cluster? Is v1.1 the right date?
-31. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
+12. **Cloud provider.** Which provider hosts the VM, DNS, and later managed Postgres? Terraform and cloud-init stay provider-agnostic until then.
+13. **Backup target.** Which S3-compatible object storage holds backups and uploads, and in which region?
+14. **Who deploys to production.** A person with a scoped kubeconfig, or GitHub Actions through a GitHub environment with required approval? Who holds the kubeconfig?
+15. **Staging.** Does the app need a staging environment on k3s, or is `./verify deploy` on k3d enough before production?
+16. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
+17. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
+18. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
 
 ## Risks
 
@@ -269,7 +278,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | In-cluster database operations and backups | CloudNativePG with continuous archiving. Test a restore on a schedule. Move to managed Postgres. |
 | GHCR image or kubeconfig leaked from CI | Scoped kubeconfig limited to the app namespace, stored as a GitHub environment secret. SHA-tagged images. |
 | Rewriting test isolation breaks template tests | Port the module-scoped token fixtures in PR 2. Keep the 90% coverage gate from `test-backend.yml`. |
-| Code layout diverges from upstream | Upstream changes to `User` and `Item` need manual merges. Open question 18. |
+| Code layout diverges from upstream | Upstream changes to `User` and `Item` need manual merges. Decided: move them (former open question 18). |
 | Valkey adds a stateful component | Optional, no persistence, and the app falls through to the loader when it is down |
 | Prompt injection cannot be prevented | Output treated as data, action allowlist with confirmation, server-side validation, injection evals |
 | Telemetry cost and label cardinality | Sampling in the collector. No user ids as metric labels. |
