@@ -12,41 +12,108 @@ This repo becomes a framework for mobile apps with an on-device LLM. It keeps th
 
 ## Architecture at a glance
 
+### Runtime data flow
+
 ```mermaid
 flowchart LR
-	subgraph phone[Phone]
-		app[Expo app]
-		llm[LLM interface<br/>llama.rn or FakeLLM]
-		app --> llm
+	subgraph clients[Clients]
+		app[Expo app<br/>on-device LLM]
+		web[Web client]
 	end
-	web[Web client<br/>React and Vite]
-	subgraph k3s[k3s cluster]
-		ing[Traefik ingress<br/>TLS from cert-manager]
-		api[FastAPI pods]
-		wrk[Worker pods<br/>outbox]
-		pg[(Postgres)]
-		cache[(Valkey cache<br/>optional)]
-		flags[flagd<br/>flag source]
-		otel[OTel Collector]
+	ing[Traefik ingress]
+	api[API pods<br/>FastAPI]
+	wrk[Worker pods<br/>no inbound traffic]
+	ext[S3 or external APIs]
+	subgraph pg[Postgres, one database]
+		dom[(domain tables<br/>user, item, note)]
+		obx[(outbox<br/>type, payload, status,<br/>attempts, available_at,<br/>traceparent)]
+		pe[(processed_event)]
+		dlq[(outbox_dead_letter)]
 	end
-	s3[(S3-compatible<br/>object storage)]
-	obs[Telemetry backend]
-	app -- HTTPS /api/v1 --> ing
-	web -- HTTPS --> ing
-	ing --> api
-	api --> pg
-	wrk --> pg
-	api --> cache
-	api --> flags
-	api --> s3
-	wrk --> s3
-	pg -. WAL backups .-> s3
-	api -. OTLP .-> otel
-	wrk -. OTLP .-> otel
-	otel -.-> obs
+	app -- "HTTPS request" --> ing
+	web -- "HTTPS request" --> ing
+	ing -- routes --> api
+	api -- "1. INSERT/UPDATE domain row<br/>+ INSERT outbox row<br/>(one transaction, publish)" --> pg
+	wrk -- "2. poll and claim batch<br/>SELECT ... FOR UPDATE SKIP LOCKED LIMIT n" --> obx
+	wrk -- "3. run @handler,<br/>INSERT processed_event" --> pg
+	wrk -- "4a. mark done, or<br/>4b. retry with backoff, or<br/>4c. move to dead-letter" --> obx
+	wrk -. "optional: call with event id<br/>as idempotency key" .-> ext
+	api -. reads .-> cache[(Valkey, optional)]
+	api -. "evaluates flags" .-> flags[flagd]
+
+	classDef dim fill:#f4f4f4,stroke:#bbb,color:#666
+	class cache,flags dim
 ```
 
-Solid arrows carry requests and data. Dotted arrows carry backups and telemetry. The LLM runs only on the phone. The backend never calls it.
+- **How events reach the worker.** Nothing pushes to the worker. It has no Service and receives no traffic. It polls `outbox` and claims a batch with `FOR UPDATE SKIP LOCKED`, so several worker replicas claim different rows. The RFC does not use `LISTEN`/`NOTIFY`.
+- **One transaction.** The domain row and its outbox row commit together, so an event exists only if the change committed.
+- **Trace.** `publish()` stores the request's W3C `traceparent` on the outbox row. The worker starts the handler span as its child, so one trace covers the request, the outbox insert, and the handler.
+- **Handler writes.** Handlers write to Postgres in the same transaction as their `processed_event` row, which makes those writes happen once. Calls to S3 or external APIs happen at least once.
+- **Grey nodes** are optional or supporting and are not on the event path. The API and worker also send traces, metrics, and logs to the OTel Collector (not drawn).
+
+### Deployment in k3s
+
+```mermaid
+flowchart TB
+	vals["deploy/values/&lt;env&gt;.yaml<br/>+ image.tag=&lt;sha&gt;"] -- "helm upgrade --install" --> app
+	ghcr["GHCR<br/>ghcr.io/&lt;org&gt;/&lt;app&gt;:&lt;sha&gt;"] -- "pull image" --> node
+	tf[Terraform/OpenTofu<br/>+ cloud-init] -- "creates VM,<br/>installs k3s" --> node
+
+	subgraph node["k3s server node (day one: 1 VM)"]
+		subgraph kube[kube-system]
+			traefik[Traefik<br/>bundled with k3s]
+			lp[local-path<br/>volume provisioner]
+		end
+		subgraph cert[cert-manager]
+			cm[cert-manager<br/>Let's Encrypt certificates]
+		end
+		subgraph cnpg[cnpg-system]
+			op[CloudNativePG operator]
+		end
+		subgraph app["app namespace"]
+			ingr[Ingress<br/>host per env]
+			sec[Secrets:<br/>DATABASE_URL, SECRET_KEY,<br/>S3 keys]
+			pre[Job prestart<br/>Helm pre-upgrade hook,<br/>alembic upgrade head]
+			apiSvc[Service api]
+			apiD[Deployment api<br/>backend image]
+			wrkD[Deployment worker<br/>backend image,<br/>command app.worker, no Service]
+			pgc["CloudNativePG Cluster postgres<br/>1 primary instance"]
+			pvc[(PVC, local-path)]
+			vk[Valkey<br/>optional]
+			fd[Deployment flagd]
+			col[Deployment otel-collector]
+		end
+		subgraph obs[observability]
+			lgtm[otel-lgtm, optional]
+		end
+	end
+
+	traefik --> ingr --> apiSvc --> apiD
+	apiD --> pgc
+	wrkD -- "polls outbox" --> pgc
+	pre -- "migrates first" --> pgc
+	pgc --> pvc
+	op -. manages .-> pgc
+	cm -. TLS secret for .-> ingr
+	sec -. env .-> apiD
+	sec -. env .-> wrkD
+	sec -. env .-> pre
+```
+
+**Namespaces.** The RFC names only "the app namespace". This diagram picks a minimal set: `app` (chart objects and the Postgres cluster), `cnpg-system` (CloudNativePG operator), `cert-manager`, `observability` (optional self-hosted telemetry, off in production with a SaaS backend), and k3s's own `kube-system` (Traefik, local-path).
+
+**Reading the diagram.**
+
+- Terraform or OpenTofu creates the VM, DNS, and firewall. cloud-init installs k3s.
+- CI pushes the backend image to GHCR, tagged by git SHA. API, worker, and prestart pods pull the same image. Prestart runs `alembic upgrade head` as a Helm pre-upgrade hook and must finish before new API and worker pods roll.
+- The worker Deployment has no Service, because it receives no requests. It only polls Postgres.
+- Secrets are Kubernetes Secrets. Only the prestart Job uses the `app_migrator` role.
+
+**Scaling out.**
+
+- Add agent nodes with a join token. The scheduler spreads API and worker replicas across nodes. A later step is a highly available control plane with three server nodes.
+- Postgres stays one CloudNativePG primary. To survive node loss, add replica instances on other nodes, with automatic failover. Or move to managed Postgres through `DATABASE_URL`.
+- With one node, Postgres data sits on that node's disk, so backups to object storage matter from day one.
 
 ## Goals
 
@@ -119,7 +186,7 @@ Today the template migrates only when someone runs `backend/scripts/prestart.sh`
 | Fresh dev database | `docker compose down -v` drops the volume. The next `up` recreates it. | `prestart` |
 | Tests | `app_test_template`, cloned per pytest worker. See [Multi-developer isolation](#multi-developer-isolation). | `alembic upgrade head` against the template. Tests use the migration chain, not `create_all`, so every run exercises the migrations. |
 | CI | Same databases on an ephemeral compose `db` per job | Same as tests |
-| Deployed (k3s) | In-cluster Postgres `StatefulSet`, later managed Postgres through `DATABASE_URL` | The Helm `prestart` Job (hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
+| Deployed (k3s) | In-cluster CloudNativePG `Cluster` with one primary instance, later managed Postgres through `DATABASE_URL` | The Helm `prestart` Job (hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
 
 ### Multi-developer isolation
 
@@ -1052,12 +1119,12 @@ One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.ya
 
 | Chart object | Maps to | Notes |
 | --- | --- | --- |
-| `Deployment` backend | `backend` compose service | Reads all config from env. New `/healthz` and `/readyz` probes (see below). |
-| `Deployment` worker | `worker` compose service | Same backend image, command `python -m app.worker`. |
+| `Deployment` `api` | `backend` compose service | Backend image. Reads all config from env. New `/healthz` and `/readyz` probes (see below). |
+| `Deployment` `worker` | `worker` compose service | Same backend image, command `python -m app.worker`. No Service. |
 | `Job` prestart | `prestart` compose service | Command `bash scripts/prestart.sh`. Runs as a Helm `pre-install,pre-upgrade` hook. Helm waits for hooks, so migrations finish before new backend pods roll out. Expand and contract migrations depend on this order. |
-| StatefulSet postgres | `db` compose service (`postgres:18`) | Day one only, behind a `postgres.enabled` value. See Postgres path. |
+| CloudNativePG `Cluster` `postgres` | `db` compose service (`postgres:18`) | In-cluster only. One primary instance on day one, on a `local-path` volume. Set `postgres.enabled: false` for managed Postgres. The operator lives in `cnpg-system`. See Postgres path. |
 | `Ingress` | Traefik `proxy` compose service | k3s bundles Traefik. cert-manager issues Let's Encrypt certificates. |
-| `Service` | compose service DNS | Cluster DNS names `backend` and `postgres`. |
+| `Service` `api` | compose service DNS | Cluster DNS name `api`. CloudNativePG creates `postgres-rw`, which points at the primary. The worker has no Service. It receives no requests and polls Postgres. |
 | `Secret` | compose env from `.env` | `DATABASE_URL`, `SECRET_KEY`, object storage keys. |
 | `Deployment` otel-collector, flagd | New compose services | See [Platform services](#platform-services). |
 | Valkey | New, optional | Off until the backend runs more than one replica. No persistence. |
@@ -1084,7 +1151,7 @@ Graceful shutdown: on `SIGTERM`, the pod fails `/readyz`, finishes in-flight req
 
 | Stage | Where Postgres runs | Backups |
 | --- | --- | --- |
-| Day one | In the cluster, `StatefulSet` on a `local-path` volume | See options below |
+| Day one | In the cluster, CloudNativePG `Cluster` with one primary instance, on a `local-path` volume | See options below |
 | Later | Managed Postgres from the cloud provider | Provider backups and point-in-time recovery |
 | Switch | Set `postgres.enabled: false` and put the managed `DATABASE_URL` in the Secret. No app change. | |
 
@@ -1103,7 +1170,7 @@ Recommendation: CloudNativePG for in-cluster Postgres, because the day-one datab
 | --- | --- |
 | Mobile | At build time. `EXPO_PUBLIC_API_URL` is set per EAS build profile. One stable hostname per environment, behind DNS and TLS. No runtime discovery. |
 | Web | At build time. Vite reads `VITE_API_URL`. |
-| Backend and worker inside the cluster | Kubernetes Service DNS: `backend`, `postgres`. No extra discovery layer. |
+| API and worker inside the cluster | Kubernetes Service DNS: `api`, and `postgres-rw` for the database. The worker polls Postgres and has no Service. No extra discovery layer. |
 
 `GET /api/v1/meta` returns `min_supported_app_version`, the current API version, and feature flags. The app calls it at launch. Below the minimum version, the app shows an update screen, and the backend rejects requests from old builds with 426. This is the minimum-version rule from [Changing an existing resource](#changing-an-existing-resource).
 
