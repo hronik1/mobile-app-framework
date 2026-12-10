@@ -169,7 +169,7 @@ flowchart TB
 - Kafka or any replayable event log. Debezium into Kafka is future work.
 - Search and extra Postgres extensions in v1. v1 designs the slots. v1.1 ships them.
 - Publishing packages to npm or PyPI. That needs Brent's approval first.
-- Deploying to GCP or Azure for real. AWS is the default and is deployed nightly. Whether the GCP and Azure modules are written in v1 is open, see open question 17.
+- Deploying to GCP or Azure for real. AWS is the default and is deployed nightly. The GCP and Azure modules have slots but are not written until an app needs that cloud.
 
 ## Decisions and appendices
 
@@ -211,6 +211,7 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | 28 | Temporal packaging and UI | Our minimal templates. Temporal UI by `port-forward` only. | [B](0001/b-async-and-workflows.md) |
 | 29 | Postgres extensions | One custom Postgres image everywhere. Who generates pgvector embeddings stays open. | [I](0001/i-search-and-extensions.md) |
 | 30 | Search backend | Postgres full text search first. Whether OpenSearch is managed or in-cluster, and the v1.1 date, stay open. | [I](0001/i-search-and-extensions.md) |
+| new | GCP and Azure Terraform modules | Design a well-defined place now and defer writing them. `infra/terraform/modules/gcp/` and `azure/` are slots with a contract README and no code. A cloud counts as supported only after `./verify cloud` passes on it. | [G](0001/g-deployment-and-scaling.md#clouds) |
 
 ## PR stack
 
@@ -237,7 +238,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 17 | CI workflows, multi-arch images (arm64 and amd64) with buildx, CI on the prod arch, triggers for `./verify cloud` and Terraform static checks on PRs that touch `infra/` or `deploy/` | Green Actions run on the PR |
 | 18 | Packages, copier template with feature questions, `enable-feature` and `disable-feature`, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy`, then an answer-change round trip, then `./verify all` |
 | 19 | Helm chart with collector, flagd, optional Valkey, Temporal objects, and `postgres.image`. `/healthz`, `/readyz`, graceful shutdown, pool budget check, `./verify deploy` in CI. | `./verify deploy`, including the rolling-upgrade check |
-| 20 | Terraform module contract and AWS module in `infra/terraform/modules/`, GCP and Azure modules only if open question 17 says so, cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
+| 20 | Terraform module contract and AWS module in `infra/terraform/modules/`, README-only slots for the GCP and Azure modules, cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
 | 21 | v1.1: extension image, `Database` extensions, pgvector | `./verify migrations backend deploy` |
 | 22 | v1.1: `SearchIndex`, Postgres backend, OpenSearch backend, `./verify search` | `./verify search`, `./verify search --real` |
 
@@ -259,7 +260,6 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 14. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
 15. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
 16. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
-17. **GCP and Azure Terraform modules in v1.** Write them in v1, checked by `validate` and `plan` only, or defer them until an app needs them? Recommendation, not chosen by Brent: keep the contract, defer writing the GCP and Azure modules, because validate-only modules rot.
 
 ## Risks
 
@@ -295,7 +295,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | OIDC issuer bucket misconfigured, or signing key rotated | Bucket policy allows public read of two objects only. Delete the OIDC provider before the bucket. A check compares the cluster JWKS with the S3 copy and alerts. |
 | Sandbox account drifts from the prod account | Same Terraform module, only account variables differ. Static checks on both. Review the prod plan before apply. |
 | Nightly cloud deploy costs money and can leak resources | Always-run destroy, TTL tags with scheduled cleanup, small Graviton VM. |
-| GCP and Azure modules rot without real deploys | `terraform validate` and `plan` in CI catch syntax and schema errors only. Deploy once by hand before relying on either cloud. |
+| The module contract drifts from what the AWS module actually needs | A contract test runs against the AWS module and fails if its inputs or outputs differ from the contract README. The GCP and Azure slots are checked against the same contract when they are written. |
 | A dependency has no arm64 build | Multi-arch build fails in CI. Find a replacement or build from source. |
 | Agent boxes skip heavy layers and report green | `SKIP` is never a pass. `./verify all` exits nonzero on a skipped required layer unless `--allow-skip`. |
 | Upstream template moves on | Backend stays close to upstream. Pull upstream fixes per release. |

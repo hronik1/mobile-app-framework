@@ -122,8 +122,8 @@ One module interface, three implementations. Each root module takes the same inp
 infra/terraform/
 ├── modules/
 │   ├── aws/       # EC2 (Graviton), Route 53, S3
-│   ├── gcp/       # Compute Engine, Cloud DNS, GCS
-│   └── azure/     # Virtual Machines, Azure DNS, Blob
+│   ├── gcp/       # slot: README with the module contract, no code yet
+│   └── azure/     # slot: README with the module contract, no code yet
 └── envs/
     └── <env>/     # picks one module, sets region and size
 ```
@@ -162,7 +162,11 @@ Decision: co-build the multi-cloud Terraform module contract inside this repo, u
 
 It is proven on AWS first. When a second project needs it, extract it to its own repo with `git filter-repo`, which keeps its history. After that, the framework consumes it by git tag.
 
-Open: whether the GCP and Azure modules are written in v1 (checked by `validate` and `plan` only) or deferred until an app needs them. See open question 17.
+Decision: design a well-defined place for the GCP and Azure modules, and defer writing them.
+
+- `infra/terraform/modules/gcp/` and `infra/terraform/modules/azure/` exist as slots. Each holds a README that states the module contract: the inputs and outputs every cloud module must implement, from the table above. They hold no code.
+- A slot is written when an app needs that cloud.
+- A cloud counts as supported only once its module passes `./verify cloud` on that cloud. Passing `terraform validate` and `plan` is not enough.
 
 PR: 20.
 
