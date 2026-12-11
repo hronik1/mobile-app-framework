@@ -287,7 +287,7 @@ flowchart LR
 #### GitOps with Argo CD
 
 - The chart and the values files live in this repo under `ops/deploy/`. Argo CD renders them in the cluster. Nothing rendered is committed.
-- Pre-prod state lives on the branch `env/preprod`. Kargo commits each pre-prod digest bump there. `main` stays protected, and no bot needs a branch-protection bypass. `env/preprod` is never merged back into `main`.
+- Pre-prod state lives on the branch `env/preprod`. A Kargo freight is a commit of `main` plus an image digest. Each pre-prod promotion rebuilds `env/preprod` from that commit's `ops/deploy/`, the chart and values, writes the digest in, then commits and pushes. So `env/preprod` always equals `main`'s deploy config at the freight commit, plus one digest. Nobody edits `env/preprod` by hand, and it is never merged back into `main`. `ops/deploy/values/preprod.yaml` on `main` is the source of truth for pre-prod config. `main` stays protected, and no bot needs a branch-protection bypass.
 - Prod state lives on `main`, in `ops/deploy/values/prod.yaml`. It changes only through a promotion PR.
 - A digest bump commit changes only `ops/deploy/values/`. The image build workflow on `main` has `paths-ignore: ['ops/deploy/values/**']`, so a prod promotion merge does not trigger a build. Pushes to `env/preprod` never trigger the build. There is no loop.
 - The Argo CD UI is read-only for people, enforced by RBAC. A break-glass role can sync, abort, and pause, and its use is audited.
