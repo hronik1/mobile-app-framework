@@ -38,7 +38,7 @@ Decision: ship `SearchIndex` with two backends. The default answer to the copier
 
 Verify: `./verify search` runs the contract tests on `FakeSearch` and on `PostgresSearch` against compose on every PR. A write then a query finds the row. A delete removes it. Reordered events leave the newest version. A reindex during writes loses nothing. `--real` repeats them on OpenSearch nightly.
 
-PR: 22 (v1.1).
+PR: 33 (v1.1).
 
 ### Postgres extensions
 
