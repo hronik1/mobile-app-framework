@@ -110,7 +110,7 @@ class Storage(Protocol):
 	async def presign_download(self, key: str, ttl: timedelta) -> SignedUrl: ...
 ```
 
-Upload flow: the mobile app asks the API for an upload URL, uploads directly to storage with the signed URL, then calls a confirm endpoint. The API records the object key after confirm. A storage event that confirms uploads is a later option.
+Upload flow: the mobile app asks the API for an upload ticket, uploads directly to storage, then calls a complete endpoint. See [Uploads and images](#uploads-and-images). A storage event that confirms uploads is a later option.
 
 | Backend for `Storage` | Tradeoff |
 | --- | --- |
@@ -126,7 +126,7 @@ Findings from the obstore docs and tracker:
 - **Signed URLs:** `obstore.sign(store, method, paths, expires_in)` exists, with `SignCapableStore = AzureStore | GCSStore | S3Store` ([obstore sign API](https://developmentseed.org/obstore/latest/api/sign/)). So S3, GCS, and Azure can sign. `LocalStore` and `MemoryStore` cannot.
 - **Web identity:** the authentication page lists AWS WebIdentity, which needs `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` ([obstore authentication](https://developmentseed.org/obstore/latest/authentication/)). The S3 config documents `role_arn` and `web_identity_token_file` ([obstore AWS S3 API](https://developmentseed.org/obstore/latest/api/store/aws/)). This matches the pod IAM design in [appendix G](g-deployment-and-scaling.md#iam-for-pods-on-k3s).
 - **Open issue:** obstore issue [#411](https://github.com/developmentseed/obstore/issues/411) reports a regression with web identity credentials (a TLS certificate error) from version 0.5.0. It was open when checked. `./verify cloud` must prove web identity works with the pinned obstore version.
-- **Constraints on signed uploads:** `sign` takes only a method, paths, and expiry. The docs show no way to bind a content type or a maximum size into the signed URL. Presigned POST policies can carry those constraints on S3, but obstore's support for them was not checked. Until checked, the API enforces size and type at confirm time, by reading the object's metadata.
+- **Constraints on signed uploads:** `sign` takes only a method, paths, and expiry. The docs show no way to bind a content type or a maximum size into the signed URL. Presigned POST policies can carry those constraints on S3, but obstore's support for them was not checked. Until checked, the upload worker enforces size and type after the upload completes, by reading the object itself.
 
 Tests and verify:
 
@@ -135,3 +135,42 @@ Tests and verify:
 - `./verify cloud` exercises real S3 with per-ServiceAccount IAM: the API role can write the uploads prefix, not the backups prefix.
 
 PR: 9, next to the cache interface.
+
+### Uploads and images
+
+The mobile app never sees anything cloud-specific. It talks only to the API.
+
+**Upload ticket.** `POST /uploads` takes the content type and size. It returns a ticket:
+
+```json
+{ "upload_id": "...", "method": "PUT", "url": "...", "headers": {"...": "..."}, "expires_at": "..." }
+```
+
+The app sends one plain HTTP request with that method, URL, headers, and the file as the body. Then it calls `POST /uploads/{id}/complete`. S3, GCS, and Azure signed uploads all fit a method, a URL, and headers, so the ticket is the same on every cloud. A single request carries up to about 20 MB, which fits photos. Video needs resumable uploads, and those differ per cloud. Video uploads and players are v1.2.
+
+**Processing.** `complete` enqueues an outbox job. The worker:
+
+1. Reads the real file type from the bytes and rejects anything that is not an image.
+2. Enforces the size cap.
+3. Strips EXIF metadata, including GPS. Phone photos carry the location where they were taken.
+4. Generates the size variants.
+5. Runs a moderation hook. The default hook does nothing, and an app plugs in its own.
+6. Marks the upload ready.
+
+| Option for variants | Tradeoff |
+| --- | --- |
+| Generate at upload time (chosen) | Fewer moving parts. A new size needs a reprocess. |
+| Resize on request with imgproxy behind the CDN | Any size without a reprocess. One more service to run. Rejected for now. |
+
+**Reads.** A resource carries finished URLs, for example `photo.variants.thumb.url`. A server-side `UrlSigner` interface produces them. Private images get signed URLs. Public images, such as avatars, get plain cached URLs.
+
+| `UrlSigner` backend | Where |
+| --- | --- |
+| CloudFront signed URLs | AWS |
+| MinIO presigned URLs | Local and CI |
+
+The bucket and the CDN domain reach the chart as outputs in `infra/terraform/contract/contract.yaml`. No client sees them. The leak lint blocks cloud identifiers in `mobile/` and the generated clients, see [Module contract and where it lives](g-deployment-and-scaling.md#module-contract-and-where-it-lives).
+
+Verify: `./verify backend` and `./verify api` cover the ticket, the worker, and the fake `UrlSigner`. `./verify cloud` checks a real signed upload and a CDN read on AWS.
+
+PR: 29.

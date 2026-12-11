@@ -132,7 +132,7 @@ infra/terraform/
 
 | | Inputs | Outputs |
 | --- | --- | --- |
-| Module interface | `region`, `size`, `arch` (`arm64` or `amd64`), `ssh_public_keys`, `dns_zone` | `node_ip`, kubeconfig fetch command, `bucket`, `dns_name` |
+| Module interface | `region`, `size`, `arch` (`arm64` or `amd64`), `ssh_public_keys`, `dns_zone` | `node_ip`, kubeconfig fetch command, `bucket`, `cdn_domain`, `dns_name` |
 
 cloud-init is one shared template, rendered with the join token and the k3s version. It is identical on all three clouds. Only the VM, DNS, firewall, and bucket resources differ per cloud.
 
@@ -172,7 +172,7 @@ Decision: only `infra/terraform/modules/aws/` exists, cleanly modular. No `gcp/`
 - The single cloud-neutral contract doc is generated from this file, not handwritten, so it cannot go stale.
 - The generated doc states where a new cloud goes: a sibling `modules/<cloud>/` that passes the same contract test and `./verify cloud` on that cloud before it counts as supported.
 
-**Leak lint.** A CI lint fails on AWS-specific identifiers outside `infra/terraform/modules/aws/`. It scans the Helm chart, app code, and compose. Patterns include:
+**Leak lint.** A CI lint fails on AWS-specific identifiers outside `infra/terraform/modules/aws/`. It scans the Helm chart, app code, compose, `mobile/`, and the generated clients. Patterns include:
 
 - `aws_` resources in Terraform
 - `AWS_` environment variables
@@ -180,9 +180,11 @@ Decision: only `infra/terraform/modules/aws/` exists, cleanly modular. No `gcp/`
 - `amazonaws.com`
 - ALB and EBS annotations
 - IMDS endpoints (`169.254.169.254`)
-- `boto3` imports
+- `boto3` imports, and `@aws-sdk/*` imports in TypeScript
+- `x-amz-` headers and parameters
+- `cloudfront`
 
-A small explicit allowlist covers intentional cases, such as the S3 client inside the `Storage` backend and the `./verify cloud` probes. The chart consumes only contract outputs. App storage goes only through the `Storage` interface, see [Object storage](h-platform-services.md#object-storage).
+A small explicit allowlist covers intentional cases, such as the S3 client inside the `Storage` backend, the CloudFront backend of `UrlSigner`, and the `./verify cloud` probes. The chart consumes only contract outputs. App storage goes only through the `Storage` interface, see [Object storage](h-platform-services.md#object-storage).
 
 The lint is a step in `./verify deploy`, because that layer already checks the chart and needs no cluster for this step. It runs in CI on every PR. It lands in PR 20 with the Terraform module.
 
