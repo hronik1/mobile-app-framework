@@ -75,7 +75,7 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-	vals["ops/deploy/ in git<br/>chart + values/&lt;env&gt;.yaml<br/>image.tag=&lt;sha&gt;<br/>flags from ops/deploy/flags/flags.json"] -- "renders and syncs" --> argo
+	vals["ops/deploy/ in git<br/>chart + values/&lt;env&gt;.yaml<br/>image.digest=&lt;sha256&gt;<br/>flags from ops/deploy/flags/flags.json"] -- "renders and syncs" --> argo
 	ghcr["GHCR<br/>ghcr.io/&lt;org&gt;/&lt;app&gt;:&lt;sha&gt;"] -- "pull image" --> node
 	tf[Terraform/OpenTofu<br/>+ cloud-init] -- "creates VM,<br/>installs k3s" --> node
 
@@ -231,11 +231,11 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | 29 | Postgres extensions | One custom Postgres image everywhere. Who generates pgvector embeddings stays open. | [I](0001/i-search-and-extensions.md) |
 | 30 | Search backend | Postgres full text search first. Whether OpenSearch is managed or in-cluster, and the v1.1 date, stay open. | [I](0001/i-search-and-extensions.md) |
 | new | GCP and Azure Terraform modules | Only `infra/terraform/modules/aws/` exists, cleanly modular. One machine-readable contract file, `infra/terraform/contract/contract.yaml`, declares the inputs and outputs of every cloud module. A `terraform test` asserts the AWS module matches it, and the contract doc is generated from it. A leak lint blocks AWS-specific identifiers outside the AWS module. A new cloud is a sibling `modules/<cloud>/` and counts as supported only after it passes the contract test and `./verify cloud` on that cloud. | [G](0001/g-deployment-and-scaling.md#clouds) |
-| new | Rollout tiers | PR CI runs `./verify`. Merge to `main` deploys to pre-prod. A PR that bumps `image.tag` in `ops/deploy/values/prod.yaml` promotes to prod, and its review is the approval gate. Prod cadence is on demand at first. Deploys coalesce with a `concurrency` group. | [G](0001/g-deployment-and-scaling.md#rollout) |
+| new | Rollout tiers | PR CI runs `./verify`. Merge to `main` deploys to pre-prod. A PR that sets `image.digest` in `ops/deploy/values/prod.yaml` promotes to prod, and its review is the approval gate. Prod cadence is on demand at first. Deploys coalesce with a `concurrency` group. | [G](0001/g-deployment-and-scaling.md#rollout) |
 | new | Who deploys to production | Argo CD applies what is in git. People approve the promotion PR. No person and no CI job holds a prod kubeconfig. GitHub Environment required reviewers need Enterprise on private repos, so they are not used. | [G](0001/g-deployment-and-scaling.md#rollout) |
 | new | Pre-prod | A second small environment from the same Terraform module, in a separate AWS account. `./verify deploy` on k3d stays the PR check. | [G](0001/g-deployment-and-scaling.md#rollout) |
 | new | GitOps | Chart and values live in `ops/deploy/`. Argo CD renders in the cluster, and nothing rendered is committed. Pre-prod promotions commit `image.digest` to the branch `env/preprod`, which Argo tracks, so `main` stays protected. Prod promotions are PRs into `main`. The build ignores `ops/deploy/values/**`, so no loop. No Helm `lookup`, enforced by a lint. | [G](0001/g-deployment-and-scaling.md#gitops-with-argo-cd) |
-| new | Progressive delivery and rollback | Argo Rollouts canary at 10%, 50%, and 100% with metric analysis and automatic rollback. Kargo promotes. Roll back by moving the image tag. App rollback never runs Terraform. | [G](0001/g-deployment-and-scaling.md#progressive-delivery) |
+| new | Progressive delivery and rollback | Argo Rollouts canary at 10%, 50%, and 100% with metric analysis and automatic rollback. Kargo promotes. Roll back by moving the image digest. App rollback never runs Terraform. | [G](0001/g-deployment-and-scaling.md#progressive-delivery) |
 | new | Deploy command and drivers | `./deploy plan`, `infra`, `promote`, `rollback`, and `status` are idempotent and share `./verify`'s exit codes. Workflows call only `./deploy` and `./verify`. Every driver passes one conformance test. | [G](0001/g-deployment-and-scaling.md#deploy-drivers) |
 | new | Deploy driver choice | Copier asks `deploy_driver`, and a repo has exactly one. `actions-argo` is the default and `octopus` is the second. Harness is rejected: it bills per deploy, and agent-driven repos deploy too often for the free tier. | [G](0001/g-deployment-and-scaling.md#deploy-drivers) |
 | new | Pre-prod first for infra | Infra applies to pre-prod, passes `./verify cloud --env preprod` and `./verify e2e`, soaks, and only then reaches prod through a promotion PR. A plan-JSON check blocks destroys without a label and a second approval. | [G](0001/g-deployment-and-scaling.md#infra-rollout) |
@@ -356,7 +356,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | An infra PR destroys or replaces stateful resources | Plan-JSON check needs an `allow-destroy` label and a second approval. `prevent_destroy` on stateful resources, S3 versioning, deletion protection. Pre-prod applies first. |
 | Pre-prod and prod drift apart | The parity lint allows only node count, instance size, and domain to differ. |
 | A commercial deploy driver drifts from its vendor's API | The conformance test runs nightly on a free vendor account, with the API key as a CI secret. |
-| An app rollback tries to undo a schema or infra change | App rollback moves only the image tag and never runs Terraform. Schema and infra use expand and contract. |
+| An app rollback tries to undo a schema or infra change | App rollback moves only the image digest and never runs Terraform. Schema and infra use expand and contract. |
 | Nightly cloud deploy costs money and can leak resources | Always-run destroy, TTL tags with scheduled cleanup, small Graviton VM. |
 | The module contract drifts from what the AWS module actually needs | A `terraform test` asserts the AWS module matches `contract.yaml`. The contract doc is generated from that file. |
 | AWS specifics leak into the chart or app code | The leak lint in `./verify deploy` fails on AWS identifiers outside `infra/terraform/modules/aws/`, with a small allowlist. |

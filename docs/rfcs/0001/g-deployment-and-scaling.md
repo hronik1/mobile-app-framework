@@ -56,7 +56,7 @@ Every backend and worker pod can restart, move to another node, or be replaced b
 | Uploads go to S3-compatible object storage | The template has no upload code. Add storage behind one interface, `Storage`, so the provider can change. See [Object storage](h-platform-services.md#object-storage). |
 | Health and readiness endpoints | `GET /api/v1/utils/health-check/` exists but returns `true` without touching the database. Add `/healthz` at the root for liveness, with the same behavior. Add `/readyz`, which runs `SELECT 1`. Keep `/api/v1/utils/health-check/`, because the compose healthcheck and `test-docker-compose.yml` call it. A pod that cannot reach Postgres leaves rotation. |
 | Workers scale by row locking | `FOR UPDATE SKIP LOCKED` lets any number of worker replicas claim different rows. |
-| Images built in CI, pushed to GHCR, tagged by git SHA | `image.tag` in the env's values file selects the version. Tags are immutable. `latest` is not used. |
+| Images built in CI, pushed to GHCR, tagged by git SHA | `image.digest` (sha256) in the env's values file selects the version. The chart renders `image: <repo>@<digest>`, so a moved or overwritten tag cannot change what runs. `latest` is not used. |
 
 Graceful shutdown: on `SIGTERM`, the pod fails `/readyz`, finishes in-flight requests, then exits. The worker finishes its current batch and stops claiming rows. The workflow worker stops polling and lets running activities finish. Kubernetes defaults give 30 seconds (`terminationGracePeriodSeconds`). Set `preStop` and `--timeout-graceful-shutdown` so the drain fits in that window.
 
@@ -106,8 +106,8 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 5. Wait for the prestart Job, then for backend and worker to be ready.
 6. Check `/healthz`, `/readyz`, and `/api/v1/meta` through the ingress.
 7. Run the `ops/verify/api` smoke checks through the generated client.
-8. Bump `image.tag` to a second copy of the image and sync. Check the migration Job runs first and no request fails during the canary.
-9. Run the rollback drill: abort a failing canary, then roll back by moving the tag. Check the old image serves and Terraform was not called.
+8. Set `image.digest` to a second copy of the image and sync. Check the migration Job runs first and no request fails during the canary.
+9. Run the rollback drill: abort a failing canary, then roll back by moving the digest. Check the old image serves and Terraform was not called.
 10. Lint the chart: no Helm `lookup`. Argo renders with `helm template`, which has no cluster access, so `lookup` returns nothing and the chart would differ from a plain install.
 11. Delete the cluster, also on failure.
 
@@ -315,7 +315,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 
 | Change | Rollback | Rule |
 | --- | --- | --- |
-| App | Move the image tag back with `./deploy rollback <env>`. Argo syncs the old tag. | Never revert merge commits. Never run Terraform for an app rollback. |
+| App | Move the image digest back with `./deploy rollback <env>`. Argo syncs the old digest. | Never revert merge commits. Never run Terraform for an app rollback. |
 | Schema | Roll forward only. | Expand and contract. A removal ships as a separate, later deploy, after the expand release has soaked. |
 | Infra | Roll forward with a new PR. | Same expand and contract. Infra PRs stay separate from app PRs. CI fails a PR that touches both `infra/` and app code. |
 
