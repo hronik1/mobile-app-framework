@@ -91,7 +91,7 @@ A layer the box cannot run prints `SKIP` with the reason, for example `verify de
 
 When it runs: nightly, and on every PR that touches `infra/` or `deploy/`.
 
-Where: a separate sandbox AWS account. It uses the exact prod Terraform module in `infra/terraform/modules/aws`. Only account-level variables differ: account, DNS zone, bucket names, and size.
+Where: a separate sandbox AWS account. It uses the exact prod Terraform module in `infra/terraform/modules/aws`. Only account-level variables differ: account, DNS zone, bucket names, and size. The same probes also run against the persistent pre-prod environment after each infra apply, as `./verify cloud --env preprod`, see [Infra rollout](g-deployment-and-scaling.md#infra-rollout).
 
 Shape: 2 nodes, 1 server and 1 agent, so inter-node security group rules are exercised. Day-one production is one node, so the sandbox runs one node more than production.
 
@@ -141,7 +141,8 @@ On every PR that touches `infra/`:
 - `tflint`
 - `checkov` or `trivy config`
 - IAM policy validation with IAM Access Analyzer `validate-policy`
-- `terraform plan`, posted to the PR
+- `terraform plan` for `preprod` and `prod`, posted to the PR
+- A destroy and replace check on the plan JSON, see [Infra rollout](g-deployment-and-scaling.md#infra-rollout)
 
 These catch syntax, schema, and known misconfiguration. They do not prove that AWS enforces the result. LocalStack is not trusted for IAM or security group enforcement and is not used as proof.
 
@@ -162,6 +163,9 @@ GitHub Actions.
 | Prod promotion PR | Opened on demand by `./deploy promote prod <digest>`. Merging it deploys. | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
 | `cloud` | Nightly, and PRs that touch `infra/` or `deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
-| Terraform static checks | PRs that touch `infra/` | `ubuntu-latest` |
+| Terraform static checks and plan-JSON destroy check | PRs that touch `infra/` | `ubuntu-latest` |
+| Terraform plan, `preprod` and `prod` | PRs that touch `infra/`. Posted to the PR. | `ubuntu-latest`, OIDC role per env |
+| Terraform apply, pre-prod | Merge to `main` that touches `infra/` | `ubuntu-latest`, pre-prod OIDC role |
+| Terraform apply, prod | Merge of an infra promotion PR. The role trusts only `main`. | `ubuntu-latest`, prod OIDC role |
 
 Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.

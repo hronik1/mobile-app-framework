@@ -301,6 +301,9 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Cloud infra drift that k3d cannot show: security groups, IAM, and their interplay with k3s | `./verify cloud` in a sandbox AWS account with the prod module, on 2 nodes, nightly and per infra PR. Network and IAM probes, positive and negative. |
 | OIDC issuer bucket misconfigured, or signing key rotated | Bucket policy allows public read of two objects only. Delete the OIDC provider before the bucket. A check compares the cluster JWKS with the S3 copy and alerts. |
 | Sandbox account drifts from the prod account | Same Terraform module, only account variables differ. Static checks on both. Review the prod plan before apply. |
+| An infra PR destroys or replaces stateful resources | Plan-JSON check needs an `allow-destroy` label and a second approval. `prevent_destroy` on stateful resources, S3 versioning, deletion protection. Pre-prod applies first. |
+| Pre-prod and prod drift apart | The parity lint allows only node count, instance size, and domain to differ. |
+| An app rollback tries to undo a schema or infra change | App rollback moves only the image tag and never runs Terraform. Schema and infra use expand and contract. |
 | Nightly cloud deploy costs money and can leak resources | Always-run destroy, TTL tags with scheduled cleanup, small Graviton VM. |
 | The module contract drifts from what the AWS module actually needs | A `terraform test` asserts the AWS module matches `contract.yaml`. The contract doc is generated from that file. |
 | AWS specifics leak into the chart or app code | The leak lint in `./verify deploy` fails on AWS identifiers outside `infra/terraform/modules/aws/`, with a small allowlist. |

@@ -127,7 +127,7 @@ infra/terraform/
 │   └── aws/       # the only cloud module: EC2 (Graviton), Route 53, S3
 ├── contract/      # contract.yaml: inputs and outputs every cloud module implements
 └── envs/
-    └── <env>/     # picks one module, sets region and size
+    └── <env>/     # sandbox, preprod, prod: picks one module, sets region and size
 ```
 
 | | Inputs | Outputs |
@@ -152,7 +152,7 @@ Verification per cloud, stated honestly:
 | AWS | Fully. Real deploy with the prod module, nightly and on PRs that touch `infra/` or `deploy/`, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification). |
 | GCP, Azure | No module exists. A future module is verified on that cloud before it counts as supported, see below. |
 
-The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys.
+The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys. Pre-prod and prod each have their own role, see [Infra rollout](#infra-rollout).
 
 #### Module contract and where it lives
 
@@ -295,7 +295,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 
 | Layer | What | Tool | When it applies |
 | --- | --- | --- | --- |
-| 1. Cloud infra | VM, DNS, firewall, buckets, IAM. cloud-init installs k3s and the Argo CD bootstrap. | Terraform from GitHub Actions. Plan on PR, apply on merge, per env. | Infra PRs |
+| 1. Cloud infra | VM, DNS, firewall, buckets, IAM. cloud-init installs k3s and the Argo CD bootstrap. | Terraform from GitHub Actions. Plan on PR, apply on merge, per env. See [Infra rollout](#infra-rollout). | Infra PRs |
 | 2. Cluster platform | cert-manager, CloudNativePG operator, Argo Rollouts, Kargo | Charts managed by Argo CD | Platform version bumps |
 | 3. In-cluster data | CloudNativePG `Cluster` and `Database` objects | The app chart, sync wave -1 | Each sync |
 | 4. Schema and app | Alembic migration Job, API, worker | The app chart. Migration is a `Sync` hook in wave 0. Pods are wave 1. | Each sync |
@@ -324,6 +324,44 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.
 
 PR: 19 for the chart, hooks, and drill. 21 to 22 for `./deploy` and the driver.
+
+### Infra rollout
+
+Infra changes go to pre-prod first. Pre-prod is a second small environment, built from the same Terraform module as prod, in a separate AWS account.
+
+```
+infra/terraform/envs/
+├── sandbox/   # nightly ./verify cloud, destroyed after each run
+├── preprod/
+└── prod/
+```
+
+Each env directory holds its state backend (an S3 bucket in that env's account), its variables, and a `revision` file. The file pins the commit of this repo whose `modules/` the env applies. Merging to `main` moves the pre-prod pin. The prod pin moves only through a promotion PR.
+
+1. An infra PR gets the Terraform plans for `preprod` and `prod`, posted by CI.
+2. On merge, `./deploy infra preprod` applies to pre-prod.
+3. CI runs `./verify cloud --env preprod` (the network and IAM probes) and `./verify e2e` against pre-prod. Then the change soaks.
+4. A prod infra promotion PR moves the prod pin. Merging it runs `./deploy infra prod`, then a smoke check.
+5. Only then does the app canary for prod run.
+
+A prod promotion that contains both infra and app commits splits itself. `./deploy promote prod` opens the infra-only PR first and the app PR after the infra apply and smoke check pass.
+
+**Parity lint.** `./verify deploy` compares `envs/preprod` and `envs/prod`. Only allowlisted differences pass: node count, instance size, and domain.
+
+**Guardrails.**
+
+| Guardrail | How |
+| --- | --- |
+| No silent destroy | `./verify deploy` reads `terraform show -json` for each plan and fails on any `delete` or replace action. The PR needs an `allow-destroy` label and a second approval to pass. |
+| Stateful resources survive a bad PR | `lifecycle { prevent_destroy = true }` on the state bucket, the OIDC bucket, backup buckets, data volumes, and the DNS zone. S3 versioning on every bucket. Deletion protection on managed databases and load balancers once they exist. |
+| Forced replaces do not cause downtime | `create_before_destroy` on replaceable resources. |
+| Infra and app stay separate | CI fails a PR that touches both `infra/` and app code. CODEOWNERS covers `infra/`. |
+| Emergency infra revert | An `emergency` label lets one on-call approver merge an infra revert. `prevent_destroy` still holds. |
+| Risky node changes | Swap the node pool by hand: add the new nodes, drain and remove the old ones in a later PR. Terraform does not replace a live node in place. |
+
+**Runners and credentials.** CI runs on GitHub-hosted runners. AWS access is by OIDC role, one per env. The trust policy for the prod-apply role accepts only the `main` branch. Self-hosted runners with actions-runner-controller are a later option. The Terraform runner is GitHub Actions. Atlantis is a later option.
+
+PR: 23.
 
 ### Scaling ladder
 
