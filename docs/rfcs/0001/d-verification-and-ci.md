@@ -162,7 +162,7 @@ GitHub Actions.
 | `deploy` | PRs that touch `ops/deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
 | Rendered chart diff per env | PRs that touch `ops/deploy/`. Posted as a PR comment. | `ubuntu-latest` |
 | Build and deploy to pre-prod | Merge to `main`, ignoring `ops/deploy/values/**`. One `concurrency` group with `cancel-in-progress`. | `ubuntu-latest` |
-| Prod promotion PR | Opened on demand by `./deploy promote prod <digest>`. Merging it deploys. | `ubuntu-latest` |
+| Prod promotion PR | Opened on demand by `./deploy promote prod <digest>` against `main`. Merging it deploys. | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
 | `cloud` | Nightly, and PRs that touch `infra/` or `ops/deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
 | Terraform static checks and plan-JSON destroy check | PRs that touch `infra/` | `ubuntu-latest` |

@@ -267,15 +267,16 @@ Decision: three tiers. Git is the source of truth, Argo CD applies it, and a PR 
 ```mermaid
 flowchart LR
 	pr["PR<br/>./verify, rendered diff per env"] -- merge --> main[main]
-	main -- "build image,<br/>bump ops/deploy/values/preprod.yaml" --> pre["pre-prod<br/>Argo sync, canary"]
-	pre -- "promotion PR bumps<br/>ops/deploy/values/prod.yaml" --> prod["prod<br/>Argo sync, canary"]
+	main -- "build image" --> dg["image digest<br/>sha256"]
+	dg -- "Kargo commits image.digest to<br/>branch env/preprod" --> pre["pre-prod<br/>Argo tracks env/preprod<br/>canary"]
+	pre -- "promotion PR into main sets<br/>image.digest in ops/deploy/values/prod.yaml" --> prod["prod<br/>Argo tracks main<br/>canary"]
 ```
 
 | Tier | Trigger | What runs | Gate |
 | --- | --- | --- | --- |
 | PR | Push to a PR branch | `./verify` layers, see [CI](d-verification-and-ci.md#ci). CI renders the chart for each env and posts the diff. | Required checks and review |
-| Pre-prod | Merge to `main` | Build and push the image. `./deploy promote preprod <digest>` commits the tag bump. Argo syncs, the API canary runs, then the deploy job waits for the rollout to be healthy. | None |
-| Prod | Merge of a promotion PR | Argo syncs prod. The API canary runs with automatic rollback. | PR review |
+| Pre-prod | Merge to `main` | Build and push the image. `./deploy promote preprod <digest>` commits the new `image.digest` to the branch `env/preprod`. Argo CD tracks that branch, so it syncs. The API canary runs, then the deploy job waits for the rollout to be healthy. | None |
+| Prod | Merge of a promotion PR into `main` | The PR sets `image.digest` in `ops/deploy/values/prod.yaml`. Argo CD tracks `main`, so it syncs prod. The API canary runs with automatic rollback. | PR review |
 
 **Prod cadence.** On demand at first. Someone, or Kargo, opens the promotion PR when pre-prod looks good. A daily release train or fully continuous promotion changes only the trigger.
 
@@ -286,7 +287,9 @@ flowchart LR
 #### GitOps with Argo CD
 
 - The chart and the values files live in this repo under `ops/deploy/`. Argo CD renders them in the cluster. Nothing rendered is committed.
-- A tag bump commit changes only `ops/deploy/values/`. The image build workflow has `paths-ignore: ['ops/deploy/values/**']`, so a bump does not trigger a build and there is no loop.
+- Pre-prod state lives on the branch `env/preprod`. Kargo commits each pre-prod digest bump there. `main` stays protected, and no bot needs a branch-protection bypass. `env/preprod` is never merged back into `main`.
+- Prod state lives on `main`, in `ops/deploy/values/prod.yaml`. It changes only through a promotion PR.
+- A digest bump commit changes only `ops/deploy/values/`. The image build workflow on `main` has `paths-ignore: ['ops/deploy/values/**']`, so a prod promotion merge does not trigger a build. Pushes to `env/preprod` never trigger the build. There is no loop.
 - The Argo CD UI is read-only for people, enforced by RBAC. A break-glass role can sync, abort, and pause, and its use is audited.
 - One repo with an `ops/deploy/` folder, not a separate config repo, so a stack of PRs still lands atomically.
 - Argo renders with `helm template`, so there is no Helm release and no `helm rollback`. A lint in `./verify deploy` fails on `lookup`.
@@ -305,7 +308,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 #### Progressive delivery
 
 - **Argo Rollouts.** The `api` `Rollout` shifts traffic in canary steps of 10%, 50%, and 100%. An `AnalysisTemplate` queries the metrics that OpenTelemetry already exports, such as error rate and p95 latency, between steps. A failed analysis aborts the rollout and returns traffic to the previous ReplicaSet with no human action. The worker uses a plain rolling update.
-- **Kargo.** Kargo watches GHCR for new images and promotes them between stages. A pre-prod promotion commits the tag bump to `main`. A prod promotion opens the promotion PR. Kargo replaces a hand-written promotion script.
+- **Kargo.** Kargo watches GHCR for new images and promotes them between stages. A pre-prod promotion commits `image.digest` to `env/preprod`. A prod promotion opens the promotion PR into `main`. Kargo replaces a hand-written promotion script.
 - **Migrations during a canary.** The migration runs before any new pod starts. Old and new pods then run against the new schema together, so expand and contract is required. This is the rule in [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource).
 
 #### Rollback
@@ -320,7 +323,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 
 1. Abort the rollout, or roll back, in Argo.
 2. Pause auto-sync for the app.
-3. Revert the tag bump commit in `ops/deploy/values/`. The revert gets review after the fact.
+3. Revert the digest bump commit in `ops/deploy/values/`: on `env/preprod` for pre-prod, on `main` for prod. The revert gets review after the fact.
 4. Resume auto-sync.
 
 The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.
