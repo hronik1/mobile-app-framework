@@ -14,7 +14,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | --- | --- | --- |
 | `backend` | ruff (including `S608`), then pytest with xdist. Rollback per test, one database per worker. | Postgres from compose |
 | `migrations` | Upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, contract-marker lint, squawk, role check. See [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource). | Postgres from compose |
-| `api` | Checks in `verify/api/` drive the generated client against a live compose stack: sign up, log in, CRUD each resource, check error shapes. Repeats with each supported client snapshot, then runs `oasdiff breaking`. | compose |
+| `api` | Checks in `ops/verify/api/` drive the generated client against a live compose stack: sign up, log in, CRUD each resource, check error shapes. Repeats with each supported client snapshot, then runs `oasdiff breaking`. | compose |
 | `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes. Asserts one trace spans the request, the outbox insert, and the handler. With workflows, also runs workflow tests on Temporal's time-skipping test server. | compose |
 | `push` | Contract tests on `FakePush` and the notification pipeline. `--real` sends one real notification. See [Push notifications](k-notifications-and-realtime.md#push-notifications). | compose |
 | `realtime` | Broker contract tests, subscribe access check, reconnect catch-up, device and group caps, multi-device cipher round trip, no plaintext stored for `e2ee` topics. `--real` adds Valkey. `--load` runs a load generator on k3d and reports connections and messages per second per gateway pod. See [Realtime pub/sub](k-notifications-and-realtime.md#realtime-pubsub). | compose. `--load` needs k3d. |
@@ -91,7 +91,7 @@ A layer the box cannot run prints `SKIP` with the reason, for example `verify de
 
 `./verify cloud` is a separate layer from `./verify deploy`. `deploy` uses a throwaway k3d cluster. `cloud` uses real AWS resources. k3d cannot show security groups, IAM, or their interplay with k3s, see [Cloud infrastructure drift](g-deployment-and-scaling.md#cloud-infrastructure-drift-network-and-iam).
 
-When it runs: nightly, and on every PR that touches `infra/` or `deploy/`.
+When it runs: nightly, and on every PR that touches `infra/` or `ops/deploy/`.
 
 Where: a separate sandbox AWS account. It uses the exact prod Terraform module in `infra/terraform/modules/aws`. Only account-level variables differ: account, DNS zone, bucket names, and size. The same probes also run against the persistent pre-prod environment after each infra apply, as `./verify cloud --env preprod`, see [Infra rollout](g-deployment-and-scaling.md#infra-rollout).
 
@@ -159,12 +159,12 @@ GitHub Actions.
 | `backend`, `migrations`, `api`, `async`, `llm` (fake), `web`, `design`, `scaffold` | Every PR | `ubuntu-latest` |
 | Generated client up to date | Every PR | `ubuntu-latest` |
 | `mobile`, `e2e` | Every PR | `macos-latest` |
-| `deploy` | PRs that touch `deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
-| Rendered chart diff per env | PRs that touch `deploy/`. Posted as a PR comment. | `ubuntu-latest` |
-| Build and deploy to pre-prod | Merge to `main`, ignoring `deploy/values/**`. One `concurrency` group with `cancel-in-progress`. | `ubuntu-latest` |
+| `deploy` | PRs that touch `ops/deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
+| Rendered chart diff per env | PRs that touch `ops/deploy/`. Posted as a PR comment. | `ubuntu-latest` |
+| Build and deploy to pre-prod | Merge to `main`, ignoring `ops/deploy/values/**`. One `concurrency` group with `cancel-in-progress`. | `ubuntu-latest` |
 | Prod promotion PR | Opened on demand by `./deploy promote prod <digest>`. Merging it deploys. | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
-| `cloud` | Nightly, and PRs that touch `infra/` or `deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
+| `cloud` | Nightly, and PRs that touch `infra/` or `ops/deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
 | Terraform static checks and plan-JSON destroy check | PRs that touch `infra/` | `ubuntu-latest` |
 | Terraform plan, `preprod` and `prod` | PRs that touch `infra/`. Posted to the PR. | `ubuntu-latest`, OIDC role per env |
 | Terraform apply, pre-prod | Merge to `main` that touches `infra/` | `ubuntu-latest`, pre-prod OIDC role |

@@ -169,7 +169,7 @@ Deployment, when `async` includes workflows:
 
 Packaging: our own minimal templates for the single-process server, not the upstream chart. Revisit when the server splits into services.
 
-Verify: `./verify async` runs workflow tests on `start_time_skipping()` (one workflow per event id on redelivery, timers, activity retries, replay of recorded histories in `verify/workflow-histories/`) and asserts the trace includes the activity. `./verify e2e` runs one smoke test on the compose `temporal` service. `./verify deploy` runs the real Postgres-backed server in k3d.
+Verify: `./verify async` runs workflow tests on `start_time_skipping()` (one workflow per event id on redelivery, timers, activity retries, replay of recorded histories in `ops/verify/workflow-histories/`) and asserts the trace includes the activity. `./verify e2e` runs one smoke test on the compose `temporal` service. `./verify deploy` runs the real Postgres-backed server in k3d.
 
 PR: 10, after OpenTelemetry. Workflows are opt-in at creation (see [Feature selection](f-upgrades-and-feature-selection.md#feature-selection)).
 

@@ -25,17 +25,19 @@ mobile-app-framework/
 │   └── verify/              # @framework/verify: runner, output format, api checks, host LLM
 ├── evals/
 │   └── todo-extract/        # cases.jsonl, scorer.ts, baseline.json
-├── verify/
-│   ├── api/                 # app-owned API checks, one file per resource
-│   └── contracts/           # openapi.json and client snapshots per mobile release
+├── ops/                     # ops data, so the root files ./verify and ./deploy can exist
+│   ├── verify/
+│   │   ├── api/             # app-owned API checks, one file per resource
+│   │   └── contracts/       # openapi.json and client snapshots per mobile release
+│   └── deploy/
+│       ├── chart/           # Helm chart: api Rollout, worker, prestart Job, Postgres, flagd, Temporal, ingress
+│       ├── values/          # ci.yaml, preprod.yaml, prod.yaml. Digest bumps edit only these.
+│       ├── drivers/         # the chosen driver's files, one driver per repo
+│       └── flags/           # flags.json for flagd
 ├── verify                   # entry point script
+├── deploy                   # entry point script for rollout, see appendix G
 ├── framework.yml            # enabled features, written by copier, read by ./verify
 ├── backend/extensions.txt   # declared Postgres extensions
-├── deploy/
-│   ├── chart/               # Helm chart: api Rollout, worker, prestart Job, Postgres, flagd, Temporal, ingress
-│   ├── values/              # ci.yaml, preprod.yaml, prod.yaml. Tag bumps edit only these.
-│   ├── drivers/             # the chosen driver's files, one driver per repo
-│   └── flags/               # flags.json for flagd
 ├── infra/
 │   └── terraform/           # modules/aws, contract/, envs/. cloud-init installs k3s.
 ├── copier.yml               # scaffold template config and feature questions
@@ -166,7 +168,7 @@ Files touched:
 | `mobile/app/notes/index.tsx`, `mobile/app/notes/[id].tsx` | List and detail screens |
 | `mobile/.maestro/notes.yaml` | Create, edit, and delete a note |
 | `frontend/src/routes/_layout/notes.tsx`, `frontend/src/components/Notes/*` | Optional web page, copied from `Items` |
-| `verify/api/notes.ts` | CRUD and permission checks through the generated client |
+| `ops/verify/api/notes.ts` | CRUD and permission checks through the generated client |
 
 Model, following `Item`, plus an index on the foreign key that `Item.owner_id` lacks:
 
@@ -348,7 +350,7 @@ API rules:
 - Breaking: removing or renaming a field, making a request field required, and changing a field's type.
 - A breaking change waits until every client version that uses the old shape is below the minimum supported version. Until then, the old field stays and is marked `deprecated` in OpenAPI.
 - Mobile sends `X-App-Version`. Below the minimum, the backend returns 426 and the app shows an update screen.
-- `./verify api` runs `oasdiff breaking` between `verify/contracts/openapi-<last mobile release>.json` and the current `openapi.json`. A breaking change fails the PR.
+- `./verify api` runs `oasdiff breaking` between `ops/verify/contracts/openapi-<last mobile release>.json` and the current `openapi.json`. A breaking change fails the PR.
 
 Worked example: split `User.full_name` into `given_name` and `family_name`. `full_name` is in `UserBase`, `UserRegister`, `UserUpdate`, and `UserUpdateMe` today.
 
@@ -443,4 +445,4 @@ Rollback policy:
 6. Run squawk, configured for Postgres 18, on the SQL from `alembic upgrade <previous head>:head --sql`. `alembic/env.py` already supports offline mode.
 7. Connect as `app_runtime` and assert that `CREATE TABLE` fails.
 
-Old-client contract test: each mobile release copies `openapi.json` and `mobile/src/client/` into `verify/contracts/mobile-<version>/`. `./verify api` runs the API checks with the current client, then with every snapshot at or above the minimum supported version, against the new backend.
+Old-client contract test: each mobile release copies `openapi.json` and `mobile/src/client/` into `ops/verify/contracts/mobile-<version>/`. `./verify api` runs the API checks with the current client, then with every snapshot at or above the minimum supported version, against the new backend.

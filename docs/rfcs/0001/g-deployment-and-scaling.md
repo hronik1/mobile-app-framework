@@ -25,7 +25,7 @@ Day one is one server node. Agent nodes join later with a join token. A highly a
 
 ### Helm chart
 
-One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.yaml`, `preprod.yaml`, and `prod.yaml`. Argo CD renders the chart in the cluster, see [Rollout](#rollout).
+One chart in `ops/deploy/chart/`. Values files per environment: `ops/deploy/values/ci.yaml`, `preprod.yaml`, and `prod.yaml`. Argo CD renders the chart in the cluster, see [Rollout](#rollout).
 
 | Chart object | Maps to | Notes |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.ya
 | `Service` `api` | compose service DNS | Cluster DNS name `api`. CloudNativePG creates `postgres-rw`, which points at the primary. The worker has no Service. It receives no requests and polls Postgres. |
 | `Secret` | compose env from `.env` | `DATABASE_URL`, `SECRET_KEY`, object storage keys. |
 | `Deployment` otel-collector | New compose service | See [Platform services](h-platform-services.md#platform-services). |
-| `Deployment` and `Service` flagd, `ConfigMap` flags | New compose service | The Argo CD Application passes `deploy/flags/flags.json` as a `fileParameters` entry, because Helm reads files only inside the chart. flagd mounts the ConfigMap. |
+| `Deployment` and `Service` flagd, `ConfigMap` flags | New compose service | The Argo CD Application passes `ops/deploy/flags/flags.json` as a `fileParameters` entry, because Helm reads files only inside the chart. flagd mounts the ConfigMap. |
 | Temporal server, UI, `temporal-schema` Job, `workflow-worker` | New compose services | Only with workflows. See [Durable workflows](b-async-and-workflows.md#durable-workflows). |
 | OpenSearch | New | v1.1, only with `search: opensearch`. |
 | Valkey | New, optional | Off until the backend runs more than one replica. No persistence. |
@@ -102,10 +102,10 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 1. Create a throwaway k3d cluster with Traefik.
 2. Build the backend image and load it into the cluster.
 3. Install cert-manager with a self-signed issuer. Let's Encrypt is not reachable from CI.
-4. Install Argo CD, Argo Rollouts, and CloudNativePG, then sync the chart with `deploy/values/ci.yaml`. There is no Helm release.
+4. Install Argo CD, Argo Rollouts, and CloudNativePG, then sync the chart with `ops/deploy/values/ci.yaml`. There is no Helm release.
 5. Wait for the prestart Job, then for backend and worker to be ready.
 6. Check `/healthz`, `/readyz`, and `/api/v1/meta` through the ingress.
-7. Run the `verify/api` smoke checks through the generated client.
+7. Run the `ops/verify/api` smoke checks through the generated client.
 8. Bump `image.tag` to a second copy of the image and sync. Check the migration Job runs first and no request fails during the canary.
 9. Run the rollback drill: abort a failing canary, then roll back by moving the tag. Check the old image serves and Terraform was not called.
 10. Lint the chart: no Helm `lookup`. Argo renders with `helm template`, which has no cluster access, so `lookup` returns nothing and the chart would differ from a plain install.
@@ -149,7 +149,7 @@ Verification per cloud, stated honestly:
 
 | Cloud | Verified in CI |
 | --- | --- |
-| AWS | Fully. Real deploy with the prod module, nightly and on PRs that touch `infra/` or `deploy/`, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification). |
+| AWS | Fully. Real deploy with the prod module, nightly and on PRs that touch `infra/` or `ops/deploy/`, see [Nightly and per-PR cloud verification](d-verification-and-ci.md#nightly-and-per-pr-cloud-verification). |
 | GCP, Azure | No module exists. A future module is verified on that cloud before it counts as supported, see below. |
 
 The nightly deploy needs cloud credentials in CI. Use short-lived OIDC federation from GitHub Actions to an AWS role limited to the test resources, not stored access keys. Pre-prod and prod each have their own role, see [Infra rollout](#infra-rollout).
@@ -267,8 +267,8 @@ Decision: three tiers. Git is the source of truth, Argo CD applies it, and a PR 
 ```mermaid
 flowchart LR
 	pr["PR<br/>./verify, rendered diff per env"] -- merge --> main[main]
-	main -- "build image,<br/>bump deploy/values/preprod.yaml" --> pre["pre-prod<br/>Argo sync, canary"]
-	pre -- "promotion PR bumps<br/>deploy/values/prod.yaml" --> prod["prod<br/>Argo sync, canary"]
+	main -- "build image,<br/>bump ops/deploy/values/preprod.yaml" --> pre["pre-prod<br/>Argo sync, canary"]
+	pre -- "promotion PR bumps<br/>ops/deploy/values/prod.yaml" --> prod["prod<br/>Argo sync, canary"]
 ```
 
 | Tier | Trigger | What runs | Gate |
@@ -285,10 +285,10 @@ flowchart LR
 
 #### GitOps with Argo CD
 
-- The chart and the values files live in this repo under `deploy/`. Argo CD renders them in the cluster. Nothing rendered is committed.
-- A tag bump commit changes only `deploy/values/`. The image build workflow has `paths-ignore: ['deploy/values/**']`, so a bump does not trigger a build and there is no loop.
+- The chart and the values files live in this repo under `ops/deploy/`. Argo CD renders them in the cluster. Nothing rendered is committed.
+- A tag bump commit changes only `ops/deploy/values/`. The image build workflow has `paths-ignore: ['ops/deploy/values/**']`, so a bump does not trigger a build and there is no loop.
 - The Argo CD UI is read-only for people, enforced by RBAC. A break-glass role can sync, abort, and pause, and its use is audited.
-- One repo with a `deploy/` folder, not a separate config repo, so a stack of PRs still lands atomically.
+- One repo with an `ops/deploy/` folder, not a separate config repo, so a stack of PRs still lands atomically.
 - Argo renders with `helm template`, so there is no Helm release and no `helm rollback`. A lint in `./verify deploy` fails on `lookup`.
 
 #### Four layers
@@ -320,7 +320,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 
 1. Abort the rollout, or roll back, in Argo.
 2. Pause auto-sync for the app.
-3. Revert the tag bump commit in `deploy/values/`. The revert gets review after the fact.
+3. Revert the tag bump commit in `ops/deploy/values/`. The revert gets review after the fact.
 4. Resume auto-sync.
 
 The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.

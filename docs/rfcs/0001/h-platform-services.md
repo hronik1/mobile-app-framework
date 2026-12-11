@@ -64,7 +64,7 @@ Verify: `./verify async` runs the collector with a file exporter. A request that
 | OpenFeature with Unleash or GrowthBook, self-hosted | A UI, rollouts, and experiments. One more service with its own database. |
 | Postgres table served through `/api/v1/meta` | No new component. Targeting and rollout are ours to build. No standard SDK. |
 
-Decision: the OpenFeature SDK in the backend, so the provider can change. Start with flagd reading `deploy/flags/flags.json`, mounted as a ConfigMap in k3s and as a file in compose. Move to Unleash or GrowthBook, which have OpenFeature providers, if people outside engineering need a UI. Not Consul.
+Decision: the OpenFeature SDK in the backend, so the provider can change. Start with flagd reading `ops/deploy/flags/flags.json`, mounted as a ConfigMap in k3s and as a file in compose. Move to Unleash or GrowthBook, which have OpenFeature providers, if people outside engineering need a UI. Not Consul.
 
 Clients: the backend evaluates flags for the signed-in user and returns them in `/api/v1/meta`. Mobile stores the last values, refreshes at launch and on foreground, and falls back to stored values, then defaults, when offline. Web does the same. Clients never evaluate targeting rules.
 

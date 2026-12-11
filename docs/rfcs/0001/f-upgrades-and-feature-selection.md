@@ -61,7 +61,7 @@ deploy_driver: { type: str, choices: [actions-argo, octopus], default: actions-a
 | `llm` | `none` | Removes `mobile/src/llm`, `./verify llm`, `llm-eval`, and the evals folder. |
 | `push` | `expo` or `direct` | `device_token`, the `Push` backend, the notification pipeline, categories and settings API, the generated settings screen, `./verify push`. Needs `async: outbox` or more. `none` removes them. See [Push notifications](k-notifications-and-realtime.md#push-notifications). |
 | `realtime` | `postgres` or `valkey` | The `Broker`, topic and message tables, the realtime gateway Deployment, `useTopic`, the `Cipher`, `./verify realtime`. `valkey` adds the Valkey Deployment. Needs `async: outbox` or more for offline push. `none` removes them. See [Realtime pub/sub](k-notifications-and-realtime.md#realtime-pubsub). |
-| `deploy_driver` | `actions-argo` or `octopus` | The chosen driver's files under `deploy/drivers/`, its workflows, and its conformance job. Exactly one driver exists per repo. See [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers). |
+| `deploy_driver` | `actions-argo` or `octopus` | The chosen driver's files under `ops/deploy/drivers/`, its workflows, and its conformance job. Exactly one driver exists per repo. See [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers). |
 
 Always on, the core:
 
