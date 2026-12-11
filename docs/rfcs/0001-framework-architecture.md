@@ -191,6 +191,7 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Platform services: cache, OpenTelemetry, feature flags, batching, object storage | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. Object storage behind our `Storage` interface, obstore recommended, direct mobile uploads by signed URL. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
+| Push notifications, realtime, end-to-end encryption | [K. Notifications and realtime](0001/k-notifications-and-realtime.md) | `Push` interface with `FakePush`, `ExpoPush`, and `DirectPush`. Notifications are a pipeline on the outbox with a recipient resolver. Settings and categories are declared in code. |
 
 ### Decided from open questions
 
@@ -224,6 +225,11 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | new | Deploy command and drivers | `./deploy plan`, `infra`, `promote`, `rollback`, and `status` are idempotent and share `./verify`'s exit codes. Workflows call only `./deploy` and `./verify`. Every driver passes one conformance test. | [G](0001/g-deployment-and-scaling.md#deploy-drivers) |
 | new | Deploy driver choice | Copier asks `deploy_driver`, and a repo has exactly one. `actions-argo` is the default and `octopus` is the second. Harness is rejected: it bills per deploy, and agent-driven repos deploy too often for the free tier. | [G](0001/g-deployment-and-scaling.md#deploy-drivers) |
 | new | Pre-prod first for infra | Infra applies to pre-prod, passes `./verify cloud --env preprod` and `./verify e2e`, soaks, and only then reaches prod through a promotion PR. A plan-JSON check blocks destroys without a label and a second approval. | [G](0001/g-deployment-and-scaling.md#infra-rollout) |
+| new | Push backends | `Push` interface. `ExpoPush` is the default, `DirectPush` talks to APNs and FCM, and `FakePush` serves tests. Copier asks `push`. | [K](0001/k-notifications-and-realtime.md#backends) |
+| new | Notification pipeline | App code publishes an event and registers a recipient resolver, a template, and a category. Two outbox stages expand recipients in keyset pages and deliver with a collapse id. | [K](0001/k-notifications-and-realtime.md#from-event-to-delivery) |
+| new | Waiting notification policies | Outbox delivers. Digests, scheduled sends, and escalation are Temporal workflows, available only with the Temporal feature. | [K](0001/k-notifications-and-realtime.md#what-waits-is-a-workflow) |
+| new | Notification storage | `inbox` categories keep rows in monthly partitions. `ephemeral` categories write no per-user rows. | [K](0001/k-notifications-and-realtime.md#storage) |
+| new | Notification settings | Categories in code with defaults, per-channel toggles, quiet hours, per-conversation mute, and a generated settings screen. | [K](0001/k-notifications-and-realtime.md#channels-and-settings) |
 
 ## PR stack
 
@@ -315,6 +321,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Cloud infra drift that k3d cannot show: security groups, IAM, and their interplay with k3s | `./verify cloud` in a sandbox AWS account with the prod module, on 2 nodes, nightly and per infra PR. Network and IAM probes, positive and negative. |
 | OIDC issuer bucket misconfigured, or signing key rotated | Bucket policy allows public read of two objects only. Delete the OIDC provider before the bucket. A check compares the cluster JWKS with the S3 copy and alerts. |
 | Sandbox account drifts from the prod account | Same Terraform module, only account variables differ. Static checks on both. Review the prod plan before apply. |
+| Notification tables grow without bound | `inbox` rows sit in monthly partitions, dropped by retention. `ephemeral` categories write no per-user rows. |
 | An infra PR destroys or replaces stateful resources | Plan-JSON check needs an `allow-destroy` label and a second approval. `prevent_destroy` on stateful resources, S3 versioning, deletion protection. Pre-prod applies first. |
 | Pre-prod and prod drift apart | The parity lint allows only node count, instance size, and domain to differ. |
 | A commercial deploy driver drifts from its vendor's API | The conformance test runs nightly on a free vendor account, with the API key as a CI secret. |

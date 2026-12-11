@@ -43,6 +43,7 @@ cache: { type: str, choices: [none, in-process, valkey], default: in-process }
 flags: { type: str, choices: [none, flagd], default: flagd }
 observability: { type: str, choices: [none, otlp, lgtm], default: otlp }
 llm: { type: str, choices: [none, llama.rn], default: llama.rn }
+push: { type: str, choices: [none, expo, direct], default: expo }
 deploy_driver: { type: str, choices: [actions-argo, octopus], default: actions-argo }
 ```
 
@@ -57,6 +58,7 @@ deploy_driver: { type: str, choices: [actions-argo, octopus], default: actions-a
 | `flags` | `none` | `/api/v1/meta` returns empty flags. No flagd, no ConfigMap. |
 | `observability` | `otlp` or `lgtm` | A collector exporting to `OTEL_EXPORTER_OTLP_ENDPOINT`. `lgtm` adds `otel-lgtm` in compose. `none` removes the collector. |
 | `llm` | `none` | Removes `mobile/src/llm`, `./verify llm`, `llm-eval`, and the evals folder. |
+| `push` | `expo` or `direct` | `device_token`, the `Push` backend, the notification pipeline, categories and settings API, the generated settings screen, `./verify push`. Needs `async: outbox` or more. `none` removes them. See [Push notifications](k-notifications-and-realtime.md#push-notifications). |
 | `deploy_driver` | `actions-argo` or `octopus` | The chosen driver's files under `deploy/drivers/`, its workflows, and its conformance job. Exactly one driver exists per repo. See [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers). |
 
 Always on, the core:
@@ -70,7 +72,7 @@ Always on, the core:
 Copier writes the answers into `framework.yml`:
 
 ```yaml
-features: { async: outbox, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn, deploy_driver: actions-argo }
+features: { async: outbox, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn, push: expo, deploy_driver: actions-argo }
 ```
 
 `./verify all` runs only enabled layers. A disabled layer prints `verify search  SKIP  feature off` and does not change the exit code. CI jobs for disabled layers are not rendered.

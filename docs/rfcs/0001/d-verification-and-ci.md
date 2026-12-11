@@ -5,7 +5,7 @@
 ### Entry point
 
 ```
-./verify {doctor|backend|migrations|api|async|search|llm|llm-eval|web|design|mobile|e2e|scaffold|deploy|cloud|all} [--real] [--visual] [--json] [--allow-skip]
+./verify {doctor|backend|migrations|api|async|push|search|llm|llm-eval|web|design|mobile|e2e|scaffold|deploy|cloud|all} [--real] [--visual] [--json] [--allow-skip]
 ```
 
 Pass several layers to run them in order, for example `./verify backend migrations api`.
@@ -16,12 +16,13 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `migrations` | Upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, contract-marker lint, squawk, role check. See [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource). | Postgres from compose |
 | `api` | Checks in `verify/api/` drive the generated client against a live compose stack: sign up, log in, CRUD each resource, check error shapes. Repeats with each supported client snapshot, then runs `oasdiff breaking`. | compose |
 | `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes. Asserts one trace spans the request, the outbox insert, and the handler. With workflows, also runs workflow tests on Temporal's time-skipping test server. | compose |
+| `push` | Contract tests on `FakePush` and the notification pipeline. `--real` sends one real notification. See [Push notifications](k-notifications-and-realtime.md#push-notifications). | compose |
 | `search` | v1.1. Contract tests on `FakeSearch` and `PostgresSearch`. `--real` adds OpenSearch. See [Search](i-search-and-extensions.md#search-extension-v11). | compose |
 | `llm` | Contract tests against `FakeLLM`. With `--real`, also against `LlamaCppHostLLM` | Node. `--real` needs `llama-server` and the model file |
 | `llm-eval` | Eval suite on `LlamaCppHostLLM` (see the next section) | `llama-server`, model file |
 | `web` | The template's Playwright suite | compose, browsers |
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
-| `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
+| `mobile` | Maestro flows on a simulator with `FakeLLM`. A push sent with `xcrun simctl push` opens the right screen. | Simulator, dev build |
 | `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox. Asserts the app's `traceparent` trace id reaches the backend. With workflows, one smoke test against a real Temporal server. | compose, simulator |
 | `deploy` | Driver conformance test on k3d. Workflow lint: workflows call only `./deploy` and `./verify`. One-driver lint. Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. No `lookup` in the chart. Throwaway k3d cluster with Argo CD: build and load image, sync the chart, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, canary upgrade by tag bump, rollback drill, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm (only to render) |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
