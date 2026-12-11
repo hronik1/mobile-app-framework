@@ -33,7 +33,7 @@ One row per signed-in device in `device_token`. The app registers its token at l
 | `os_permission` | The permission state the device last reported. A device that denied push is skipped. |
 | `last_seen_at` | Updated on each launch and login |
 
-The same rows are the signed-in device list for auth and the key registry for end-to-end encryption. A scheduled job reads delivery receipts and deletes dead tokens.
+The same rows are the signed-in device list in [Authentication](j-security.md#authentication) and the key registry for [end-to-end encryption](#end-to-end-encryption). A scheduled job reads delivery receipts and deletes dead tokens.
 
 ### From event to delivery
 
