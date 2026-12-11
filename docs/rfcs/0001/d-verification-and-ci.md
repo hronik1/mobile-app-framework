@@ -23,7 +23,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
 | `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox. Asserts the app's `traceparent` trace id reaches the backend. With workflows, one smoke test against a real Temporal server. | compose, simulator |
-| `deploy` | Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. No `lookup` in the chart. Throwaway k3d cluster with Argo CD: build and load image, sync the chart, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, canary upgrade by tag bump, rollback drill, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm (only to render) |
+| `deploy` | Driver conformance test on k3d. Workflow lint: workflows call only `./deploy` and `./verify`. One-driver lint. Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. No `lookup` in the chart. Throwaway k3d cluster with Argo CD: build and load image, sync the chart, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, canary upgrade by tag bump, rollback drill, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm (only to render) |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
 | `all` | Every enabled layer except `llm-eval`, `--real`, and `--visual`. Disabled features print `SKIP`. See [Feature selection](f-upgrades-and-feature-selection.md#feature-selection). | Everything |
 
@@ -166,6 +166,7 @@ GitHub Actions.
 | Terraform static checks and plan-JSON destroy check | PRs that touch `infra/` | `ubuntu-latest` |
 | Terraform plan, `preprod` and `prod` | PRs that touch `infra/`. Posted to the PR. | `ubuntu-latest`, OIDC role per env |
 | Terraform apply, pre-prod | Merge to `main` that touches `infra/` | `ubuntu-latest`, pre-prod OIDC role |
+| `deploy` conformance test, commercial driver | Nightly, on a free vendor account. The API key is a CI secret. | `ubuntu-latest` |
 | Terraform apply, prod | Merge of an infra promotion PR. The role trusts only `main`. | `ubuntu-latest`, prod OIDC role |
 
 Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.

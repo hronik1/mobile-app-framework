@@ -34,6 +34,7 @@ mobile-app-framework/
 ├── deploy/
 │   ├── chart/               # Helm chart: api Rollout, worker, prestart Job, Postgres, flagd, Temporal, ingress
 │   ├── values/              # ci.yaml, preprod.yaml, prod.yaml. Tag bumps edit only these.
+│   ├── drivers/             # the chosen driver's files, one driver per repo
 │   └── flags/               # flags.json for flagd
 ├── infra/
 │   └── terraform/           # modules/aws, contract/, envs/. cloud-init installs k3s.

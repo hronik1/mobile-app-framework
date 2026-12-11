@@ -43,6 +43,7 @@ cache: { type: str, choices: [none, in-process, valkey], default: in-process }
 flags: { type: str, choices: [none, flagd], default: flagd }
 observability: { type: str, choices: [none, otlp, lgtm], default: otlp }
 llm: { type: str, choices: [none, llama.rn], default: llama.rn }
+deploy_driver: { type: str, choices: [actions-argo, octopus], default: actions-argo }
 ```
 
 | Question | Answer | Adds |
@@ -56,6 +57,7 @@ llm: { type: str, choices: [none, llama.rn], default: llama.rn }
 | `flags` | `none` | `/api/v1/meta` returns empty flags. No flagd, no ConfigMap. |
 | `observability` | `otlp` or `lgtm` | A collector exporting to `OTEL_EXPORTER_OTLP_ENDPOINT`. `lgtm` adds `otel-lgtm` in compose. `none` removes the collector. |
 | `llm` | `none` | Removes `mobile/src/llm`, `./verify llm`, `llm-eval`, and the evals folder. |
+| `deploy_driver` | `actions-argo` or `octopus` | The chosen driver's files under `deploy/drivers/`, its workflows, and its conformance job. Exactly one driver exists per repo. See [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers). |
 
 Always on, the core:
 
@@ -68,7 +70,7 @@ Always on, the core:
 Copier writes the answers into `framework.yml`:
 
 ```yaml
-features: { async: outbox, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn }
+features: { async: outbox, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn, deploy_driver: actions-argo }
 ```
 
 `./verify all` runs only enabled layers. A disabled layer prints `verify search  SKIP  feature off` and does not change the exit code. CI jobs for disabled layers are not rendered.

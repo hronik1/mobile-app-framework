@@ -323,7 +323,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 
 The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.
 
-PR: 19 for the chart, hooks, and drill. 21 to 22 for `./deploy` and the driver.
+PR: 19 for the chart, hooks, and drill. 21 and 22 for `./deploy` and the driver, see [Deploy drivers](#deploy-drivers).
 
 ### Infra rollout
 
@@ -362,6 +362,54 @@ A prod promotion that contains both infra and app commits splits itself. `./depl
 **Runners and credentials.** CI runs on GitHub-hosted runners. AWS access is by OIDC role, one per env. The trust policy for the prod-apply role accepts only the `main` branch. Self-hosted runners with actions-runner-controller are a later option. The Terraform runner is GitHub Actions. Atlantis is a later option.
 
 PR: 23.
+
+### Deploy drivers
+
+Decision: workflows and people reach deploy tooling through one command, `./deploy`. A driver implements it. The framework ships two drivers. An app uses exactly one.
+
+#### The `./deploy` contract
+
+| Command | What it does |
+| --- | --- |
+| `./deploy plan <env>` | Shows what a deploy would change: the rendered chart diff and the Terraform plan. Writes nothing. |
+| `./deploy infra <env>` | Applies Terraform for the env at its pinned revision. |
+| `./deploy promote <env> <digest>` | Makes the env serve the image with that digest. |
+| `./deploy rollback <env>` | Moves the env back to the previous image. |
+| `./deploy status <env>` | Reports what is serving: image, rollout state, health. |
+
+- Each command is idempotent. Running it twice gives the same end state.
+- Inputs are explicit arguments. A command reads nothing from the caller's environment except credentials.
+- Exit codes match `./verify`: 0 pass, 1 fail, 2 setup error.
+- A driver is thin and stateless. Deployed state lives in the values files in git, and Terraform state lives in S3.
+- A lint in `./verify deploy` fails if a workflow file calls anything but `./deploy` and `./verify`.
+
+**Conformance test.** One test, run against every driver. It deploys a known image, promotes a second image, rolls back, and checks what is serving after each step through `./deploy status` and `/api/v1/meta`. `actions-argo` runs it on k3d in `./verify deploy`. A commercial driver runs it nightly, against a pre-prod-like environment on a free vendor account. The API key is a CI secret. A vendor change that breaks the driver shows up the next morning.
+
+#### Drivers
+
+| Driver | How it deploys | Cost |
+| --- | --- | --- |
+| `actions-argo` (default) | GitHub Actions calls `./deploy`. Argo CD syncs, Rollouts runs the canary, Kargo promotes. See [Rollout](#rollout). | Free. Runs in the cluster and in Actions minutes. |
+| `octopus` | `./deploy` calls the Octopus API. Octopus owns the release, the environments, and the promotion. The prod gate is an Octopus manual intervention step. | Octopus free tier: 10 projects, 10 machines with Kubernetes targets excluded, and 5 concurrent tasks. Billed per project, not per deploy. Coalescing keeps the app under 5 concurrent tasks. |
+
+Vendor figures are from December 2026. Re-check them before relying on them.
+
+`copier.yml` asks `deploy_driver: actions-argo | octopus`, default `actions-argo`. The answer lands in `framework.yml`. A repo has exactly one driver. A lint rejects the files of a second driver.
+
+**Rejected: Harness.** The free tier is 1,000 units a month, at 1 unit per deploy. Agent-driven repos merge about 30 times a day. With pre-prod deploys and promotions, that is 1,000 to 1,800 deploys a month, over the free tier. A price per deploy is the wrong shape for a template that agents drive.
+
+**Considered for the default driver:**
+
+| Option | Why not |
+| --- | --- |
+| Flux and Flagger | Comparable GitOps and canary tooling. No UI, and Rollouts and Kargo cover the same ground. A candidate for a later driver. |
+| Plain Actions with `helm upgrade --atomic` | No drift correction and no canary. Deployed state sits in Helm release Secrets, not in git. Rollback is `helm rollback`, which can undo more than the image. |
+
+**Where infra lives.** Terraform stays in this repo under `infra/`. A git submodule would put infra and app in different repos, which breaks atomic stacks. CODEOWNERS on `infra/` and the mixed-PR check from [Infra rollout](#infra-rollout) keep the review boundary. After the module is extracted with `git filter-repo`, apps consume it as a pinned `git::https://...?ref=vX` source.
+
+**Future work: changing driver.** `copier update --data deploy_driver=<new>` swaps the driver files. The conformance test proves the new driver. Then cut over pre-prod, then prod, and delete the old driver's config. A migration guide and a test of this path come with the first real migration.
+
+PR: 21 for the contract and conformance test, 22 for `actions-argo`, 24 for `octopus`.
 
 ### Scaling ladder
 
