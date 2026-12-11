@@ -8,7 +8,7 @@
 
 ## Summary
 
-This repo becomes a framework for mobile apps with an on-device LLM. It keeps the template's FastAPI backend and React web client. It adds an Expo app, an LLM interface with fake and real runtimes, a Postgres outbox with a worker, durable workflows on Temporal, shared design tokens, and one `./verify` command per layer. A new app picks its features (async, web, search, cache, flags, observability, LLM) when it is created and can change them later. Search and extra Postgres extensions are designed in v1 and ship in v1.1. Apps take framework updates through versioned packages and `copier update`.
+This repo becomes a framework for mobile apps with an on-device LLM. It keeps the template's FastAPI backend and React web client. It adds an Expo app, an LLM interface with fake and real runtimes, a Postgres outbox with a worker, durable workflows on Temporal, push notifications, realtime topics with end-to-end encryption, image uploads, two-factor auth, shared design tokens, and one `./verify` command per layer. Merges deploy to pre-prod through Argo CD, and a promotion PR deploys to prod. A new app picks its features (async, web, search, cache, flags, observability, LLM, push, realtime, deploy driver) when it is created and can change them later. Search and extra Postgres extensions are designed in v1 and ship in v1.1. Video ships in v1.2. Apps take framework updates through versioned packages and `copier update`.
 
 ## Architecture at a glance
 
@@ -172,13 +172,20 @@ flowchart TB
 - Let apps on older framework versions upgrade with a defined, verified path.
 - Let a new app choose its features at creation, and add or drop them later.
 
+## Yardstick
+
+The bar is an app like a swipe-to-match gym-partner finder. It has profiles with photos, a match that sends a push, end-to-end encrypted chat, block and report, and monitoring from the default dashboards and `./deploy status`. Creating, deploying, and monitoring it should be stupidly simple.
+
+The framework does not build that app. The app is the bar. `./verify scaffold --yardstick` measures it in CI: it creates a throwaway app, adds a resource, and deploys to pre-prod. The wall time and the number of commands are tracked per release. See [Verification](0001/d-verification-and-ci.md#entry-point).
+
 ## Non-goals
 
 - Publishing to the App Store or Play Store.
 - Building any specific app. The repo ships one example app to exercise the framework.
 - Calling an LLM from the backend. This RFC covers on-device inference only.
 - Kafka or any replayable event log. Debezium into Kafka is future work.
-- Search and extra Postgres extensions in v1. v1 designs the slots. v1.1 ships them.
+- Search and extra Postgres extensions in v1. v1 designs the slots. v1.1 ships pgvector, PostGIS, and search.
+- Video upload and playback. They ship in v1.2, because resumable uploads differ per cloud.
 - Publishing packages to npm or PyPI. That needs Brent's approval first.
 - Deploying to GCP or Azure for real. AWS is the default and is deployed nightly. Only the AWS Terraform module exists. GCP and Azure modules are added later as siblings, and a cloud counts as supported only after `./verify cloud` passes on it.
 
@@ -249,6 +256,8 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | new | Image reads | Resources carry finished URLs. A server-side `UrlSigner` has CloudFront and MinIO backends. Bucket and CDN domain are contract outputs. The leak lint covers `mobile/` and the generated clients. | [H](0001/h-platform-services.md#uploads-and-images) |
 | new | Authentication | Extend the template's own auth with TOTP and recovery codes, email codes, passkeys, Sign in with Apple and Google, refresh tokens with a device list, and rate limits. No SMS. Ory Kratos and hosted auth are rejected. | [J](0001/j-security.md#authentication) |
 | new | Block and report | Framework primitives. `exclude_blocked` filters queries and recipients. Reports publish `report.created` for app moderation. | [J](0001/j-security.md#blocking-and-reporting) |
+| new | Yardstick | A swipe-to-match gym-partner finder is the bar for "stupidly simple to create, deploy, and monitor". The framework does not build it. `./verify scaffold --yardstick` tracks time and command count. | [Yardstick](#yardstick) |
+| new | Releases | v1 is this stack. v1.1 adds pgvector, PostGIS, and search. v1.2 adds video upload and playback. | [I](0001/i-search-and-extensions.md#postgres-extensions), [H](0001/h-platform-services.md#uploads-and-images) |
 
 ## PR stack
 
@@ -305,7 +314,8 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 11. **Scaffold defaults.** Should `new-resource` generate a web page by default, or only with `--web`?
 12. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
 13. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
-14. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
+14. **Feature defaults.** Are the copier defaults right: `push: expo`, `realtime: postgres`, `deploy_driver: actions-argo`, `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
+15. **Entry point names.** `./verify` and `./deploy` are root files, and `verify/` and `deploy/` are root directories. A file and a directory cannot share a name. Should the scripts move to `scripts/` (`./scripts/verify`), or should the directories be renamed (for example `checks/` and `deploy-config/`)?
 
 ## Risks
 

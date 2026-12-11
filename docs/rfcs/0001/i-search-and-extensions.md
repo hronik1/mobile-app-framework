@@ -42,7 +42,7 @@ PR: 33 (v1.1).
 
 ### Postgres extensions
 
-The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS. The backend LLM path is out of scope, so open question 12 asks who generates embeddings.
+The slot ships in v1. v1.1 ships pgvector and PostGIS. PostGIS serves location queries such as "people near me". The backend LLM path is out of scope, so open question 12 asks who generates embeddings.
 
 | Piece | Design |
 | --- | --- |
@@ -50,8 +50,10 @@ The slot ships in v1. The first extension, pgvector, ships in v1.1, then PostGIS
 | Creating extensions | Never in Alembic. `app_migrator` is not a superuser, so `CREATE EXTENSION` there fails. k3s: a CloudNativePG `Database` resource with `spec.extensions`, which also works on a running cluster. `postInitApplicationSQL` runs only at first bootstrap. Compose and CI: `docker-entrypoint-initdb.d/00-extensions.sql`. |
 | Migrations | Alembic only uses what exists: a `Vector` column, or `CREATE INDEX ... USING hnsw`. |
 | Test databases | `app_test_template` creates every declared extension as a superuser, then migrates. Each pytest worker clones it, so every clone has them. |
-| Declaration | `backend/extensions.txt` lists names. It feeds the image build, the init SQL, the `Database` resource, and the template database. |
+| Declaration | `backend/extensions.txt` lists names, for example `vector` and `postgis`. It feeds the image build, the init SQL, the `Database` resource, and the template database. |
 | Lint | `./verify migrations` fails on any `CREATE EXTENSION` in a migration. It also migrates a database that has only the declared extensions, so an undeclared use fails with "type does not exist". |
 | Managed Postgres later | Check the provider's extension allowlist and versions before the move. |
 
 Alternative: CloudNativePG ImageVolume extensions, with a stock Postgres image plus small extension images. It needs Postgres 18, containerd 2.1 or later, and Kubernetes 1.35 (feature gate on 1.33 and 1.34). Compose cannot mount image volumes, so compose and k3s would run different artifacts. Decision: one custom image now. Revisit when the k3s release defaults to ImageVolume.
+
+PR: 32 (v1.1).
