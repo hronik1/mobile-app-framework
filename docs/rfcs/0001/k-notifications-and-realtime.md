@@ -125,3 +125,114 @@ The API serves the category registry and the user's settings. The Expo app ships
 - `./verify push --real` sends one real notification. It is opt-in and needs credentials.
 
 PR: 25.
+
+## Realtime pub/sub
+
+Postgres is the source of truth. A message is a row with a sequence number per topic. A `Broker` pushes live updates to connected clients and nothing else. If a fan-out message is lost, the client catches up from Postgres.
+
+### Broker
+
+Copier picks the backend with `realtime: none | postgres | valkey`. The default is `postgres`.
+
+| Backend | How it fans out | Tradeoff |
+| --- | --- | --- |
+| `InMemory` | In process. | Tests only. |
+| `Postgres` (default) | `LISTEN` and `NOTIFY`. The notification fires on commit, so a subscriber never sees a rolled-back write. The payload is the topic and the sequence number. | No new service. Heavy `NOTIFY` load contends on commit, so move to Valkey when an app outgrows it. |
+| `Valkey` | Valkey pub/sub. | One more stateful service. Scales past `NOTIFY`. |
+
+### Topics and conversations
+
+A conversation is a topic with member users. Each user has one or more devices. A 1-1 chat on one device, a 1-1 chat across several devices, and a group chat are the same model with more devices.
+
+Each topic declares `encryption: none | e2ee` when it is created. The value cannot change later.
+
+| Topic kind | Default | Why |
+| --- | --- | --- |
+| Chat | `e2ee` | The server does not need the content. |
+| App data, such as live note updates | `none` | The server reads, stores, and searches the content. |
+
+### Gateway and clients
+
+- The WebSocket endpoint runs in its own Deployment, the realtime gateway. It scales on connection count. API pods stay stateless, so a chat spike cannot starve normal requests.
+- A client subscribes to a topic. The gateway checks access at subscribe time.
+- The mobile app calls `useTopic(topic)`.
+- When the socket drops, the client reconnects and asks for everything after its last sequence number over REST.
+- The gateway does little work for an `e2ee` message. It appends the ciphertext, fans out by device id, and sends a push when the recipient is offline. It does no rendering, search, or moderation.
+- If one app outgrows the gateway, a dedicated server such as Centrifugo can replace it behind the same `Broker` and `useTopic` interface.
+
+### Caps
+
+The server enforces these limits when a device registers and when someone joins a conversation. `./verify realtime` tests them. They live in `framework.yml`.
+
+| Cap | Default |
+| --- | --- |
+| Devices per user | 5. A user can unlink the oldest device. |
+| Recipient devices per `e2ee` message | 256 |
+| Members per `e2ee` group | 50 in v1 |
+
+Raising a cap past these values trips a lint that points to sender keys or MLS. Each message costs one key wrap per recipient device, which stays cheap up to these limits.
+
+### Storage and retention
+
+- `e2ee` topics delete after delivery by default. The server deletes a message once every recipient device acknowledges it. A time to live covers devices that never return. Chat tables stay small however much people talk.
+- Keeping history on the server is a per-topic opt-in. Those message tables are partitioned by month, so retention drops whole partitions.
+- Chat history lives on the device by default, in an encrypted local SQLite database. Its key sits in the Keychain or Keystore. Losing the phone loses the history. A new device starts empty. An encrypted backup is a later opt-in.
+
+### End-to-end encryption
+
+| Option | Tradeoff |
+| --- | --- |
+| A key per device, and a wrapped message key (chosen) | Built on libsodium. Handles 1-1, multi-device, and groups the same way. No forward secrecy: a stolen device key can decrypt old messages that were captured. |
+| Signal protocol (Double Ratchet, a session per device) | Best security. libsignal is AGPL, which would put a license burden on every app that starts from this template. Rejected. |
+| MLS (RFC 9420) through OpenMLS | Forward secrecy, recovery after a key compromise, and large groups. It is Rust, and React Native has no mature bindings. A later replacement. |
+
+Design of the chosen option:
+
+- Each device has an X25519 keypair. The private key stays in the Keychain or Keystore. The public key sits in the device registry.
+- The sender encrypts the message once with a random key. It wraps that key for each recipient device and for its own other devices.
+- A `Cipher` interface hides this. The envelope carries a version, so MLS can replace the cipher later without a data migration.
+
+```ts
+interface Cipher {
+	readonly version: number
+	encrypt(plaintext: Uint8Array, recipients: DevicePublicKey[]): Envelope
+	decrypt(envelope: Envelope, self: DeviceKeyPair): Uint8Array
+}
+```
+
+An `Envelope` holds the version, the nonce, the ciphertext, and one wrapped key per device id.
+
+What E2EE costs:
+
+| Cost | Detail |
+| --- | --- |
+| Multicast | One wrap per recipient device. Groups beyond the caps need sender keys: one shared group key, sent to each device one by one, and rotated when membership changes. |
+| Trust | The server publishes each user's device list. A malicious server could add its own device. The app shows a notice when a device is added and offers a safety-number check. Key transparency is later work. |
+| New devices | They cannot read earlier history. |
+| Push | The server cannot put message text in a notification. It sends a content-free payload or the ciphertext. On iOS, a notification service extension, added by an Expo config plugin, decrypts it on the phone. On Android, the app decrypts it. |
+| Server features | Search, moderation, and a backend LLM cannot see `e2ee` content. The on-device LLM can. |
+
+### Why chat is not peer-to-peer
+
+P2P does not remove the server on mobile.
+
+- iOS suspends background apps, so the other peer is often offline. Something must hold the message and wake the phone. Waking it needs APNs or FCM, which a server's credentials unlock.
+- WebRTC needs a signaling server and a relay server (TURN). On cellular networks many connections end up on the relay.
+- Multi-device sync and offline delivery need a mailbox.
+- Abuse controls disappear.
+
+E2EE gets most of the privacy benefit. The server is a blind mailbox that sees ciphertext and metadata. WebRTC for live sessions, such as calls and file transfer, is a later opt-in feature.
+
+### Verify
+
+`./verify realtime` runs:
+
+- Broker contract tests on `InMemory` and `Postgres`. `--real` adds `Valkey`.
+- The subscribe access check, and catch-up after a reconnect by sequence number.
+- The caps.
+- A multi-device cipher round trip, and a check that the database holds no plaintext for an `e2ee` topic.
+- Delete-after-delivery and the time to live.
+
+`./verify realtime --load` runs a load generator on the k3d cluster. It reports connections and messages per second for each gateway pod. The template then ships measured limits.
+
+PR: 26 for the broker, gateway, and `./verify realtime`. 27 for `--load`. 28 for E2EE.

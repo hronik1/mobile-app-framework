@@ -5,7 +5,7 @@
 ### Entry point
 
 ```
-./verify {doctor|backend|migrations|api|async|push|search|llm|llm-eval|web|design|mobile|e2e|scaffold|deploy|cloud|all} [--real] [--visual] [--json] [--allow-skip]
+./verify {doctor|backend|migrations|api|async|push|realtime|search|llm|llm-eval|web|design|mobile|e2e|scaffold|deploy|cloud|all} [--real] [--visual] [--json] [--allow-skip]
 ```
 
 Pass several layers to run them in order, for example `./verify backend migrations api`.
@@ -17,6 +17,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `api` | Checks in `verify/api/` drive the generated client against a live compose stack: sign up, log in, CRUD each resource, check error shapes. Repeats with each supported client snapshot, then runs `oasdiff breaking`. | compose |
 | `async` | Publishes events and runs two workers. Asserts that each handler's database writes happened once, a failing handler retried with backoff and returned to `pending`, a handler that always fails landed in `outbox_dead_letter`, and an expired lease did not double the database writes. Asserts one trace spans the request, the outbox insert, and the handler. With workflows, also runs workflow tests on Temporal's time-skipping test server. | compose |
 | `push` | Contract tests on `FakePush` and the notification pipeline. `--real` sends one real notification. See [Push notifications](k-notifications-and-realtime.md#push-notifications). | compose |
+| `realtime` | Broker contract tests, subscribe access check, reconnect catch-up, device and group caps, multi-device cipher round trip, no plaintext stored for `e2ee` topics. `--real` adds Valkey. `--load` runs a load generator on k3d and reports connections and messages per second per gateway pod. See [Realtime pub/sub](k-notifications-and-realtime.md#realtime-pubsub). | compose. `--load` needs k3d. |
 | `search` | v1.1. Contract tests on `FakeSearch` and `PostgresSearch`. `--real` adds OpenSearch. See [Search](i-search-and-extensions.md#search-extension-v11). | compose |
 | `llm` | Contract tests against `FakeLLM`. With `--real`, also against `LlamaCppHostLLM` | Node. `--real` needs `llama-server` and the model file |
 | `llm-eval` | Eval suite on `LlamaCppHostLLM` (see the next section) | `llama-server`, model file |

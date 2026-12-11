@@ -21,6 +21,7 @@ flowchart LR
 		web[Web client]
 	end
 	ing[Traefik ingress]
+	gw[Realtime gateway pods<br/>WebSocket]
 	api[API pods<br/>FastAPI]
 	wrk[Worker pods<br/>outbox handlers<br/>no inbound traffic]
 	wfw[Workflow worker pods<br/>no inbound traffic]
@@ -37,6 +38,9 @@ flowchart LR
 		tdb[(temporal and<br/>temporal_visibility dbs)]
 	end
 	app -- "HTTPS request" --> ing
+	app -. "WebSocket<br/>(useTopic)" .-> ing
+	ing -.-> gw
+	gw -. "LISTEN, and<br/>read messages" .-> pg
 	app -- "GET /api/v1/meta<br/>(evaluated flags, min app version,<br/>cached on device)" --> ing
 	web -- "HTTPS request" --> ing
 	ing -- routes --> api
@@ -56,10 +60,10 @@ flowchart LR
 	api -. "search query" .-> os
 
 	classDef dim fill:#f4f4f4,stroke:#bbb,color:#666
-	class cache,tmp,wfw,os dim
+	class cache,tmp,wfw,os,gw dim
 ```
 
-- **How events reach the worker.** Nothing pushes to the worker. It has no Service and receives no traffic. It polls `outbox` and claims a batch with `FOR UPDATE SKIP LOCKED`, so several worker replicas claim different rows. The RFC does not use `LISTEN`/`NOTIFY`.
+- **How events reach the worker.** Nothing pushes to the worker. It has no Service and receives no traffic. It polls `outbox` and claims a batch with `FOR UPDATE SKIP LOCKED`, so several worker replicas claim different rows. The worker does not use `LISTEN` or `NOTIFY`. Only the realtime `Postgres` broker does, for live fan-out, see [Realtime pub/sub](0001/k-notifications-and-realtime.md#realtime-pubsub).
 - **One transaction.** The domain row and its outbox row commit together, so an event exists only if the change committed.
 - **Trace.** `publish()` stores the request's W3C `traceparent` on the outbox row. The worker starts the handler span as its child, so one trace covers the request, the outbox insert, and the handler.
 - **Handler writes.** Handlers write to Postgres in the same transaction as their `processed_event` row, which makes those writes happen once. Calls to S3 or external APIs happen at least once.
@@ -102,6 +106,7 @@ flowchart TB
 			pgc["CloudNativePG Cluster postgres<br/>1 primary instance<br/>databases: app<br/>(+ temporal, temporal_visibility)"]
 			pvc[(PVC, local-path)]
 			vk[Valkey<br/>optional]
+			gwD[Deployment realtime-gateway<br/>WebSocket, scaled on connections<br/>no API traffic]
 			col[Deployment otel-collector]
 			tsch[Job temporal-schema<br/>Sync hook wave 0]
 			tSvc[Service temporal-frontend]
@@ -117,6 +122,8 @@ flowchart TB
 
 	traefik --> ingr --> apiSvc --> apiD
 	apiD --> pgc
+	ingr -.-> gwD
+	gwD -.-> pgc
 	wrkD -- "polls outbox" --> pgc
 	pre -- "migrates first" --> pgc
 	pgc --> pvc
@@ -136,7 +143,7 @@ flowchart TB
 	wrkD -. "index documents" .-> osd
 
 	classDef dim fill:#f4f4f4,stroke:#bbb,color:#666
-	class vk,tsch,tSvc,tmp,tui,wfw,osd,lgtm dim
+	class vk,tsch,tSvc,tmp,tui,wfw,osd,lgtm,gwD dim
 ```
 
 **Namespaces.** The RFC names only "the app namespace". This diagram picks a minimal set: `app` (chart objects and the Postgres cluster), `cnpg-system` (CloudNativePG operator), `cert-manager`, `argocd` (Argo CD, Argo Rollouts, and Kargo), `observability` (optional self-hosted telemetry, off in production with a SaaS backend), and k3s's own `kube-system` (Traefik, local-path). Temporal and OpenSearch, when enabled, run in `app`.
@@ -191,7 +198,7 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Platform services: cache, OpenTelemetry, feature flags, batching, object storage | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. Object storage behind our `Storage` interface, obstore recommended, direct mobile uploads by signed URL. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
-| Push notifications, realtime, end-to-end encryption | [K. Notifications and realtime](0001/k-notifications-and-realtime.md) | `Push` interface with `FakePush`, `ExpoPush`, and `DirectPush`. Notifications are a pipeline on the outbox with a recipient resolver. Settings and categories are declared in code. |
+| Push notifications, realtime, end-to-end encryption | [K. Notifications and realtime](0001/k-notifications-and-realtime.md) | `Push` interface with `FakePush`, `ExpoPush`, and `DirectPush`. Notifications are a pipeline on the outbox with a recipient resolver. Settings and categories are declared in code. Postgres holds messages and a `Broker` fans out live updates. A separate gateway serves WebSockets. Topics are `e2ee` or `none`, and chat defaults to `e2ee` with a per-device key and a wrapped message key. |
 
 ### Decided from open questions
 
@@ -230,6 +237,13 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | new | Waiting notification policies | Outbox delivers. Digests, scheduled sends, and escalation are Temporal workflows, available only with the Temporal feature. | [K](0001/k-notifications-and-realtime.md#what-waits-is-a-workflow) |
 | new | Notification storage | `inbox` categories keep rows in monthly partitions. `ephemeral` categories write no per-user rows. | [K](0001/k-notifications-and-realtime.md#storage) |
 | new | Notification settings | Categories in code with defaults, per-channel toggles, quiet hours, per-conversation mute, and a generated settings screen. | [K](0001/k-notifications-and-realtime.md#channels-and-settings) |
+| new | Realtime broker | Postgres is the source of truth. `Broker` fans out live updates only. `Postgres` `LISTEN` and `NOTIFY` is the default, `Valkey` is the scale option. Copier asks `realtime`. | [K](0001/k-notifications-and-realtime.md#broker) |
+| new | Realtime gateway | WebSockets run in their own Deployment, scaled on connection count. Clients reconnect and catch up by sequence number over REST. | [K](0001/k-notifications-and-realtime.md#gateway-and-clients) |
+| new | Topic encryption | Each topic is `e2ee` or `none`, fixed at creation. Chat defaults to `e2ee`. App data defaults to `none`. | [K](0001/k-notifications-and-realtime.md#topics-and-conversations) |
+| new | E2EE design | A keypair per device and a wrapped message key, behind a `Cipher` with a versioned envelope. Signal is rejected for its AGPL license. MLS can replace the cipher later. No forward secrecy in v1. | [K](0001/k-notifications-and-realtime.md#end-to-end-encryption) |
+| new | Device and group caps | 5 devices per user, 256 recipient devices per `e2ee` message, and 50 members per `e2ee` group. The server enforces them and a lint guards raising them. | [K](0001/k-notifications-and-realtime.md#caps) |
+| new | Chat storage | `e2ee` topics delete after delivery. History lives on the device in encrypted SQLite. Server history is a per-topic opt-in. | [K](0001/k-notifications-and-realtime.md#storage-and-retention) |
+| new | No P2P chat | A mailbox and a server-sent push are still needed, and WebRTC needs signaling and relays. WebRTC for calls and file transfer is a later opt-in. | [K](0001/k-notifications-and-realtime.md#why-chat-is-not-peer-to-peer) |
 
 ## PR stack
 
@@ -321,6 +335,8 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Cloud infra drift that k3d cannot show: security groups, IAM, and their interplay with k3s | `./verify cloud` in a sandbox AWS account with the prod module, on 2 nodes, nightly and per infra PR. Network and IAM probes, positive and negative. |
 | OIDC issuer bucket misconfigured, or signing key rotated | Bucket policy allows public read of two objects only. Delete the OIDC provider before the bucket. A check compares the cluster JWKS with the S3 copy and alerts. |
 | Sandbox account drifts from the prod account | Same Terraform module, only account variables differ. Static checks on both. Review the prod plan before apply. |
+| E2EE trusts the server's device list | New-device notices, a safety-number check in the UI, and device caps. Key transparency is later work. |
+| `LISTEN` and `NOTIFY` contends on commit at high load | The `Broker` interface hides it. Move to the `Valkey` backend. `./verify realtime --load` measures the limit. |
 | Notification tables grow without bound | `inbox` rows sit in monthly partitions, dropped by retention. `ephemeral` categories write no per-user rows. |
 | An infra PR destroys or replaces stateful resources | Plan-JSON check needs an `allow-destroy` label and a second approval. `prevent_destroy` on stateful resources, S3 versioning, deletion protection. Pre-prod applies first. |
 | Pre-prod and prod drift apart | The parity lint allows only node count, instance size, and domain to differ. |
