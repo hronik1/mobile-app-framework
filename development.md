@@ -58,9 +58,10 @@ The build is written to `backend/app/frontend` and served by FastAPI at <http://
 To run the backend and built frontend in Docker Compose:
 
 ```bash
-docker compose run --rm backend bash scripts/prestart.sh
 docker compose watch
 ```
+
+The `prestart` service migrates the database and creates the first superuser. `backend` waits for it to finish.
 
 Now you can open these URLs:
 

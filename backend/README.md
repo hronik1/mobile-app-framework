@@ -42,9 +42,10 @@ The setup is also already configured so you can run the tests through the VS Cod
 To run the backend and built frontend in Docker Compose:
 
 ```console
-$ docker compose run --rm backend bash scripts/prestart.sh
 $ docker compose watch
 ```
+
+The `prestart` service migrates the database and creates the first superuser. `backend` waits for it to finish.
 
 The application is available at `http://localhost:8000`.
 
@@ -60,35 +61,17 @@ $ docker compose exec backend bash
 
 ## Backend Tests
 
-To test the backend from the `backend` directory, run:
+From the repository root, run:
 
 ```console
-$ uv run bash scripts/test.sh
+$ ./verify backend
 ```
 
-The tests run with Pytest. Modify existing tests or add new ones in `./backend/tests/`.
+It starts its own Postgres in Docker, runs `ruff check`, then runs Pytest in the backend image across xdist workers, with a 90% coverage gate. It does not touch your dev database. Pass extra Pytest arguments after `--`, for example `./verify backend -- -x`.
 
-If you use GitHub Actions, the tests will run automatically.
+Each test runs inside a transaction that rolls back. Each xdist worker gets its own database, cloned from a template that is migrated once per run. Mark a test `@pytest.mark.commits` when it needs real commits, for example to test locking. It then runs outside the rollback, and the worker database is truncated after it. The fixtures are in `tests/conftest.py`.
 
-### Test a Running Stack
-
-If your stack is already up and you just want to run the tests, you can use:
-
-```bash
-docker compose exec backend bash scripts/tests-start.sh
-```
-
-The `/app/backend/scripts/tests-start.sh` script calls `pytest`. If you need to pass extra arguments to `pytest`, you can pass them to that command and they will be forwarded.
-
-For example, to stop on first error:
-
-```bash
-docker compose exec backend bash scripts/tests-start.sh -x
-```
-
-### Test Coverage
-
-When the tests run, they generate `htmlcov/index.html`. Open it in your browser to inspect the test coverage.
+Modify existing tests or add new ones in `./backend/tests/`.
 
 ## Migrations
 

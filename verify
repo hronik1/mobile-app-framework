@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Run verification layers. See docs/rfcs/0001/d-verification-and-ci.md and ops/verify/README.md.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! command -v bun >/dev/null 2>&1; then
+	echo "verify  SETUP  bun not found. Install the version pinned in .tool-versions." >&2
+	exit 2
+fi
+exec bun "$root/packages/verify/src/cli.ts" "$@"

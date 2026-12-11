@@ -1,0 +1,121 @@
+import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { type Features, parseFeatures } from "./config";
+import { SetupError } from "./errors";
+import { parseJunit } from "./junit";
+import { plan } from "./layers";
+import { exitCode, type LayerResult, type Outcome } from "./result";
+
+const ROOT = resolve(import.meta.dir, "../../..");
+const FEATURES: Features = {
+	async: "outbox",
+	web: true,
+	search: "none",
+	cache: "in-process",
+	flags: "flagd",
+	observability: "otlp",
+	llm: "llama.rn",
+	push: "expo",
+	realtime: "postgres",
+	deploy_driver: "actions-argo",
+};
+const PLENTY_MB = 64 * 1024;
+
+function result(outcome: Outcome): LayerResult {
+	return { layer: "x", outcome, seconds: 0 };
+}
+const pass: Outcome = { kind: "pass", passed: 1, total: 1, unit: "tests" };
+const fail: Outcome = { kind: "fail", passed: 0, total: 1, failures: ["t: boom"] };
+const setup: Outcome = { kind: "setup", reason: "no docker" };
+const requiredSkip: Outcome = { kind: "skip", reason: "needs RAM", required: true };
+const featureOff: Outcome = { kind: "skip", reason: "feature off", required: false };
+
+async function verify(...args: string[]) {
+	const proc = Bun.spawn([`${ROOT}/verify`, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+	const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+	return { code: await proc.exited, out };
+}
+
+describe("exit codes", () => {
+	test("setup errors win over failures", () => {
+		expect(exitCode([result(fail), result(setup)], false)).toBe(2);
+	});
+	test("a failure exits 1", () => {
+		expect(exitCode([result(pass), result(fail)], false)).toBe(1);
+	});
+	test("a skipped required layer is never a pass", () => {
+		expect(exitCode([result(pass), result(requiredSkip)], false)).toBe(1);
+		expect(exitCode([result(pass), result(requiredSkip)], true)).toBe(0);
+	});
+	test("a layer of a disabled feature does not change the exit code", () => {
+		expect(exitCode([result(pass), result(featureOff)], false)).toBe(0);
+	});
+	test("an eval regression exits 3", () => {
+		expect(exitCode([result(pass), result({ kind: "regression", detail: "f1 dropped" })], false)).toBe(3);
+	});
+});
+
+describe("plan", () => {
+	test("a layer that is not built yet is a setup error that names its PR", () => {
+		expect(plan("migrations", FEATURES, PLENTY_MB)).toEqual({
+			kind: "done",
+			outcome: { kind: "setup", reason: "not built yet (PR 3)" },
+		});
+	});
+	test("a disabled feature skips its layer without making it required", () => {
+		expect(plan("search", FEATURES, PLENTY_MB)).toEqual({
+			kind: "done",
+			outcome: { kind: "skip", reason: "feature search off", required: false },
+		});
+	});
+	test("a box without enough memory skips a built layer as required", () => {
+		const decision = plan("backend", FEATURES, 512);
+		expect(decision.kind === "done" && decision.outcome).toMatchObject({ kind: "skip", required: true });
+	});
+	test("a built layer runs when the box can run it", () => {
+		expect(plan("backend", FEATURES, PLENTY_MB).kind).toBe("run");
+	});
+});
+
+describe("framework.yml", () => {
+	test("accepts the documented defaults", () => {
+		expect(parseFeatures({ features: FEATURES })).toEqual(FEATURES);
+	});
+	test("rejects an unknown choice", () => {
+		expect(() => parseFeatures({ features: { ...FEATURES, push: "sms" } })).toThrow(SetupError);
+	});
+	test("rejects an unknown feature", () => {
+		expect(() => parseFeatures({ features: { ...FEATURES, video: true } })).toThrow(SetupError);
+	});
+});
+
+describe("junit", () => {
+	test("counts passes, failures, and skips", () => {
+		const xml = `<testsuite><testcase classname="a" name="ok"/><testcase classname="t.mod" name="bad"><failure message="assert 1 == 2&#10;more">x</failure></testcase><testcase name="later"><skipped/></testcase></testsuite>`;
+		expect(parseJunit(xml)).toEqual({ total: 3, passed: 1, skipped: 1, failures: ["t.mod.bad: assert 1 == 2"] });
+	});
+});
+
+describe("./verify", () => {
+	test("exits 2 for a layer that is not built yet", async () => {
+		const { code, out } = await verify("mobile");
+		expect(code).toBe(2);
+		expect(out).toContain("not built yet (PR 15)");
+	});
+	test("exits 2 with usage for an unknown layer", async () => {
+		const { code, out } = await verify("bogus");
+		expect(code).toBe(2);
+		expect(out).toContain("usage: ./verify");
+	});
+	test("prints SKIP for a disabled feature and exits 0", async () => {
+		const { code, out } = await verify("search");
+		expect(code).toBe(0);
+		expect(out).toMatch(/verify search\s+SKIP\s+feature search off/);
+	});
+	test("writes a JSON result with --json", async () => {
+		const { code } = await verify("search", "--json");
+		expect(code).toBe(0);
+		const json = await Bun.file(`${ROOT}/verify-out/search.json`).json();
+		expect(json.outcome).toEqual({ kind: "skip", reason: "feature search off", required: false });
+	});
+});
