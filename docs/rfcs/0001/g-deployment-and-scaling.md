@@ -25,19 +25,19 @@ Day one is one server node. Agent nodes join later with a join token. A highly a
 
 ### Helm chart
 
-One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.yaml`, `staging.yaml`, and `prod.yaml`.
+One chart in `deploy/chart/`. Values files per environment: `deploy/values/ci.yaml`, `preprod.yaml`, and `prod.yaml`. Argo CD renders the chart in the cluster, see [Rollout](#rollout).
 
 | Chart object | Maps to | Notes |
 | --- | --- | --- |
-| `Deployment` `api` | `backend` compose service | Backend image. Reads all config from env. New `/healthz` and `/readyz` probes (see below). |
+| Argo Rollouts `Rollout` `api` | `backend` compose service | Backend image. Reads all config from env. New `/healthz` and `/readyz` probes (see below). Canary steps, see [Progressive delivery](#progressive-delivery). |
 | `Deployment` `worker` | `worker` compose service | Same backend image, command `python -m app.worker`. No Service. One more Deployment per extra queue. |
-| `Job` prestart | `prestart` compose service | Command `bash scripts/prestart.sh`. Runs as a Helm `pre-install,pre-upgrade` hook. Helm waits for hooks, so migrations finish before new backend pods roll out. Expand and contract migrations depend on this order. |
-| CloudNativePG `Cluster` `postgres` | `db` compose service (`postgres:18`, or `POSTGRES_IMAGE`) | In-cluster only. One primary instance on day one, on a `local-path` volume. Set `postgres.enabled: false` for managed Postgres. The operator lives in `cnpg-system`. See Postgres path. |
+| `Job` prestart | `prestart` compose service | Command `bash scripts/prestart.sh`. Runs as an Argo CD `Sync` hook in sync wave 0, after the database (wave -1) and before the pods (wave 1). Argo waits for the Job, so migrations finish before new backend pods roll out. Expand and contract migrations depend on this order. A `PreSync` hook would run before the wave -1 database exists on the first sync. |
+| CloudNativePG `Cluster` `postgres` | `db` compose service (`postgres:18`, or `POSTGRES_IMAGE`) | In-cluster only. One primary instance on day one, on a `local-path` volume. Sync wave -1. Set `postgres.enabled: false` for managed Postgres. The operator lives in `cnpg-system`. See Postgres path. |
 | `Ingress` | Traefik `proxy` compose service | k3s bundles Traefik. cert-manager issues Let's Encrypt certificates. |
 | `Service` `api` | compose service DNS | Cluster DNS name `api`. CloudNativePG creates `postgres-rw`, which points at the primary. The worker has no Service. It receives no requests and polls Postgres. |
 | `Secret` | compose env from `.env` | `DATABASE_URL`, `SECRET_KEY`, object storage keys. |
 | `Deployment` otel-collector | New compose service | See [Platform services](h-platform-services.md#platform-services). |
-| `Deployment` and `Service` flagd, `ConfigMap` flags | New compose service | The deploy passes `deploy/flags/flags.json` with `--set-file`, because Helm reads files only inside the chart. flagd mounts the ConfigMap. |
+| `Deployment` and `Service` flagd, `ConfigMap` flags | New compose service | The Argo CD Application passes `deploy/flags/flags.json` as a `fileParameters` entry, because Helm reads files only inside the chart. flagd mounts the ConfigMap. |
 | Temporal server, UI, `temporal-schema` Job, `workflow-worker` | New compose services | Only with workflows. See [Durable workflows](b-async-and-workflows.md#durable-workflows). |
 | OpenSearch | New | v1.1, only with `search: opensearch`. |
 | Valkey | New, optional | Off until the backend runs more than one replica. No persistence. |
@@ -56,7 +56,7 @@ Every backend and worker pod can restart, move to another node, or be replaced b
 | Uploads go to S3-compatible object storage | The template has no upload code. Add storage behind one interface, `Storage`, so the provider can change. See [Object storage](h-platform-services.md#object-storage). |
 | Health and readiness endpoints | `GET /api/v1/utils/health-check/` exists but returns `true` without touching the database. Add `/healthz` at the root for liveness, with the same behavior. Add `/readyz`, which runs `SELECT 1`. Keep `/api/v1/utils/health-check/`, because the compose healthcheck and `test-docker-compose.yml` call it. A pod that cannot reach Postgres leaves rotation. |
 | Workers scale by row locking | `FOR UPDATE SKIP LOCKED` lets any number of worker replicas claim different rows. |
-| Images built in CI, pushed to GHCR, tagged by git SHA | `values.image.tag` selects the version. Tags are immutable. `latest` is not used. |
+| Images built in CI, pushed to GHCR, tagged by git SHA | `image.tag` in the env's values file selects the version. Tags are immutable. `latest` is not used. |
 
 Graceful shutdown: on `SIGTERM`, the pod fails `/readyz`, finishes in-flight requests, then exits. The worker finishes its current batch and stops claiming rows. The workflow worker stops polling and lets running activities finish. Kubernetes defaults give 30 seconds (`terminationGracePeriodSeconds`). Set `preStop` and `--timeout-graceful-shutdown` so the drain fits in that window.
 
@@ -93,6 +93,7 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 | --- | --- | --- |
 | Local dev | Docker compose, unchanged | Fast inner loop |
 | CI | k3d, a k3s cluster in Docker | `./verify deploy` |
+| Pre-prod | k3s on one small VM, in its own AWS account, from the same Terraform module as prod | Every merge to `main` deploys here first. Infra changes apply here first. |
 | Production | k3s on one or more VMs | Live app |
 | Later | Managed Kubernetes | Values change only |
 
@@ -101,12 +102,14 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 1. Create a throwaway k3d cluster with Traefik.
 2. Build the backend image and load it into the cluster.
 3. Install cert-manager with a self-signed issuer. Let's Encrypt is not reachable from CI.
-4. `helm install` with `deploy/values/ci.yaml`.
+4. Install Argo CD, Argo Rollouts, and CloudNativePG, then sync the chart with `deploy/values/ci.yaml`. There is no Helm release.
 5. Wait for the prestart Job, then for backend and worker to be ready.
 6. Check `/healthz`, `/readyz`, and `/api/v1/meta` through the ingress.
 7. Run the `verify/api` smoke checks through the generated client.
-8. Upgrade to a second copy of the image with a new tag. Check the migration Job runs first and no request fails during the rolling update.
-9. Delete the cluster, also on failure.
+8. Bump `image.tag` to a second copy of the image and sync. Check the migration Job runs first and no request fails during the canary.
+9. Run the rollback drill: abort a failing canary, then roll back by moving the tag. Check the old image serves and Terraform was not called.
+10. Lint the chart: no Helm `lookup`. Argo renders with `helm template`, which has no cluster access, so `lookup` returns nothing and the chart would differ from a plain install.
+11. Delete the cluster, also on failure.
 
 ### Node provisioning
 
@@ -255,14 +258,72 @@ GCP and Azure equivalents, one line each:
 - GCP: Workload Identity Federation. Register the cluster's OIDC issuer in a workload identity pool, uploading the JWKS for a self-hosted cluster ([Google docs](https://cloud.google.com/iam/docs/workload-identity-federation-with-kubernetes)).
 - Azure: Microsoft Entra Workload ID. For self-managed clusters, publish the discovery document and JWKS to a public endpoint and set the API server issuer flags ([Azure docs](https://azure.github.io/azure-workload-identity/docs/installation/self-managed-clusters/oidc-issuer.html)).
 
-### Deploy flow
+### Rollout
 
-1. CI builds the backend image and pushes `ghcr.io/<org>/<app>:<sha>`.
-2. `helm upgrade --install` with `--set image.tag=<sha>`, using a kubeconfig limited to the app namespace. At first a person runs this step.
-3. The prestart Job runs migrations. If it fails, Helm stops and the old backend keeps serving.
-4. The backend and worker roll out one pod at a time with zero unavailable pods.
+Decision: three tiers. Git is the source of truth, Argo CD applies it, and a PR is the approval gate for production.
 
-Rollback: `helm rollback` returns the app to the previous image. The database rolls forward only, per the rollback policy in [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource). So an image rollback is safe only while the last migration was additive.
+```mermaid
+flowchart LR
+	pr["PR<br/>./verify, rendered diff per env"] -- merge --> main[main]
+	main -- "build image,<br/>bump deploy/values/preprod.yaml" --> pre["pre-prod<br/>Argo sync, canary"]
+	pre -- "promotion PR bumps<br/>deploy/values/prod.yaml" --> prod["prod<br/>Argo sync, canary"]
+```
+
+| Tier | Trigger | What runs | Gate |
+| --- | --- | --- | --- |
+| PR | Push to a PR branch | `./verify` layers, see [CI](d-verification-and-ci.md#ci). CI renders the chart for each env and posts the diff. | Required checks and review |
+| Pre-prod | Merge to `main` | Build and push the image. `./deploy promote preprod <digest>` commits the tag bump. Argo syncs, the API canary runs, then the deploy job waits for the rollout to be healthy. | None |
+| Prod | Merge of a promotion PR | Argo syncs prod. The API canary runs with automatic rollback. | PR review |
+
+**Prod cadence.** On demand at first. Someone, or Kargo, opens the promotion PR when pre-prod looks good. A daily release train or fully continuous promotion changes only the trigger.
+
+**Why a PR is the gate.** GitHub Environment required reviewers and wait timers need Enterprise on private repos. Environment secrets on private repos are not in the Free plan. A PR needs neither.
+
+**Coalescing.** The deploy job uses a `concurrency` group with `cancel-in-progress: true`. Agent-driven repos merge about 30 times a day, so deploys would queue. Cancelling is safe because deployed state lives in git. The newest merge wins.
+
+#### GitOps with Argo CD
+
+- The chart and the values files live in this repo under `deploy/`. Argo CD renders them in the cluster. Nothing rendered is committed.
+- A tag bump commit changes only `deploy/values/`. The image build workflow has `paths-ignore: ['deploy/values/**']`, so a bump does not trigger a build and there is no loop.
+- The Argo CD UI is read-only for people, enforced by RBAC. A break-glass role can sync, abort, and pause, and its use is audited.
+- One repo with a `deploy/` folder, not a separate config repo, so a stack of PRs still lands atomically.
+- Argo renders with `helm template`, so there is no Helm release and no `helm rollback`. A lint in `./verify deploy` fails on `lookup`.
+
+#### Four layers
+
+Each layer has one tool and one trigger. A change to one layer never runs another layer's tool.
+
+| Layer | What | Tool | When it applies |
+| --- | --- | --- | --- |
+| 1. Cloud infra | VM, DNS, firewall, buckets, IAM. cloud-init installs k3s and the Argo CD bootstrap. | Terraform from GitHub Actions. Plan on PR, apply on merge, per env. | Infra PRs |
+| 2. Cluster platform | cert-manager, CloudNativePG operator, Argo Rollouts, Kargo | Charts managed by Argo CD | Platform version bumps |
+| 3. In-cluster data | CloudNativePG `Cluster` and `Database` objects | The app chart, sync wave -1 | Each sync |
+| 4. Schema and app | Alembic migration Job, API, worker | The app chart. Migration is a `Sync` hook in wave 0. Pods are wave 1. | Each sync |
+
+#### Progressive delivery
+
+- **Argo Rollouts.** The `api` `Rollout` shifts traffic in canary steps of 10%, 50%, and 100%. An `AnalysisTemplate` queries the metrics that OpenTelemetry already exports, such as error rate and p95 latency, between steps. A failed analysis aborts the rollout and returns traffic to the previous ReplicaSet with no human action. The worker uses a plain rolling update.
+- **Kargo.** Kargo watches GHCR for new images and promotes them between stages. A pre-prod promotion commits the tag bump to `main`. A prod promotion opens the promotion PR. Kargo replaces a hand-written promotion script.
+- **Migrations during a canary.** The migration runs before any new pod starts. Old and new pods then run against the new schema together, so expand and contract is required. This is the rule in [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource).
+
+#### Rollback
+
+| Change | Rollback | Rule |
+| --- | --- | --- |
+| App | Move the image tag back with `./deploy rollback <env>`. Argo syncs the old tag. | Never revert merge commits. Never run Terraform for an app rollback. |
+| Schema | Roll forward only. | Expand and contract. A removal ships as a separate, later deploy, after the expand release has soaked. |
+| Infra | Roll forward with a new PR. | Same expand and contract. Infra PRs stay separate from app PRs. CI fails a PR that touches both `infra/` and app code. |
+
+**Emergency app rollback.** Use this when a bad release is live and the canary did not catch it:
+
+1. Abort the rollout, or roll back, in Argo.
+2. Pause auto-sync for the app.
+3. Revert the tag bump commit in `deploy/values/`. The revert gets review after the fact.
+4. Resume auto-sync.
+
+The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.
+
+PR: 19 for the chart, hooks, and drill. 21 to 22 for `./deploy` and the driver.
 
 ### Scaling ladder
 

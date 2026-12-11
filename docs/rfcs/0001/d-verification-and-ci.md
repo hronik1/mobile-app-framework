@@ -23,7 +23,7 @@ Pass several layers to run them in order, for example `./verify backend migratio
 | `design` | Token outputs match the source, contrast test, axe on web routes. `--visual` adds screenshot diffs. | Node, browsers |
 | `mobile` | Maestro flows on a simulator with `FakeLLM` | Simulator, dev build |
 | `e2e` | compose up, app on simulator against it, Maestro flow, then asserts backend state. It reads the item through the generated client and reads the outbox row with `docker compose exec db psql`, because no API route exposes the outbox. Asserts the app's `traceparent` trace id reaches the backend. With workflows, one smoke test against a real Temporal server. | compose, simulator |
-| `deploy` | Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. Throwaway k3d cluster: build and load image, `helm install`, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, upgrade with rolling update, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm |
+| `deploy` | Cloud-leak lint: no AWS-specific identifiers outside `infra/terraform/modules/aws/`. No `lookup` in the chart. Throwaway k3d cluster with Argo CD: build and load image, sync the chart, prestart Job, `/healthz`, `/readyz`, `/api/v1/meta`, API smoke through the generated client, canary upgrade by tag bump, rollback drill, teardown. See [Environments](g-deployment-and-scaling.md#environments). | Docker, k3d, helm (only to render) |
 | `scaffold` | Runs `new-resource` for a throwaway resource, then `backend` and `api` | compose |
 | `all` | Every enabled layer except `llm-eval`, `--real`, and `--visual`. Disabled features print `SKIP`. See [Feature selection](f-upgrades-and-feature-selection.md#feature-selection). | Everything |
 
@@ -98,7 +98,7 @@ Shape: 2 nodes, 1 server and 1 agent, so inter-node security group rules are exe
 Steps:
 
 1. `terraform apply` the prod module in the sandbox account.
-2. Deploy the commit's image SHA with `helm upgrade --install`.
+2. Deploy the commit's image SHA with the same tag-bump and Argo CD sync that pre-prod uses.
 3. Run `./verify e2e` against it, over its DNS name and TLS.
 4. Run the network probes and the IAM probes below.
 5. Destroy everything.
@@ -157,6 +157,9 @@ GitHub Actions.
 | Generated client up to date | Every PR | `ubuntu-latest` |
 | `mobile`, `e2e` | Every PR | `macos-latest` |
 | `deploy` | PRs that touch `deploy/` or `backend/Dockerfile`, and nightly | `ubuntu-latest` |
+| Rendered chart diff per env | PRs that touch `deploy/`. Posted as a PR comment. | `ubuntu-latest` |
+| Build and deploy to pre-prod | Merge to `main`, ignoring `deploy/values/**`. One `concurrency` group with `cancel-in-progress`. | `ubuntu-latest` |
+| Prod promotion PR | Opened on demand by `./deploy promote prod <digest>`. Merging it deploys. | `ubuntu-latest` |
 | `llm --real`, `llm-eval` | Manual and nightly | Self-hosted or macOS, with cached model |
 | `cloud` | Nightly, and PRs that touch `infra/` or `deploy/`. AWS sandbox account only. | `ubuntu-latest` runner drives Terraform. The VMs are arm64. |
 | Terraform static checks | PRs that touch `infra/` | `ubuntu-latest` |

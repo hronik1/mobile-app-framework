@@ -32,11 +32,11 @@ mobile-app-framework/
 ├── framework.yml            # enabled features, written by copier, read by ./verify
 ├── backend/extensions.txt   # declared Postgres extensions
 ├── deploy/
-│   ├── chart/               # Helm chart: api, worker, prestart Job, Postgres, flagd, Temporal, ingress
-│   ├── values/              # ci.yaml, staging.yaml, prod.yaml
+│   ├── chart/               # Helm chart: api Rollout, worker, prestart Job, Postgres, flagd, Temporal, ingress
+│   ├── values/              # ci.yaml, preprod.yaml, prod.yaml. Tag bumps edit only these.
 │   └── flags/               # flags.json for flagd
 ├── infra/
-│   └── terraform/           # modules/aws, gcp, azure. cloud-init installs k3s.
+│   └── terraform/           # modules/aws, contract/, envs/. cloud-init installs k3s.
 ├── copier.yml               # scaffold template config and feature questions
 ├── .env.example             # committed. .env is generated and gitignored.
 ├── scripts/                 # generate-client.sh, new-resource, init-env
@@ -59,7 +59,7 @@ Today the template migrates only when someone runs `backend/scripts/prestart.sh`
 | Fresh dev database | `docker compose down -v` drops the volume. The next `up` recreates it. | `prestart` |
 | Tests | `app_test_template`, cloned per pytest worker. See [Multi-developer isolation](#multi-developer-isolation). | `alembic upgrade head` against the template. Tests use the migration chain, not `create_all`, so every run exercises the migrations. |
 | CI | Same databases on an ephemeral compose `db` per job | Same as tests |
-| Deployed (k3s) | In-cluster CloudNativePG `Cluster` with one primary instance, later managed Postgres through `DATABASE_URL` | The Helm `prestart` Job (hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
+| Deployed (k3s) | In-cluster CloudNativePG `Cluster` with one primary instance, later managed Postgres through `DATABASE_URL` | The `prestart` Job (an Argo CD `Sync` hook) runs `scripts/prestart.sh` and must finish before new backend pods roll. Expand and contract migrations depend on that order. |
 
 ### Multi-developer isolation
 
@@ -82,7 +82,7 @@ Two developers do not clobber each other, because each runs their own compose st
 | k3d cluster | `./verify deploy` run | Name `verify-<sha>-<run id>` |
 | Simulators | Developer | Maestro drives the local simulator |
 | GHCR images | Shared | Immutable SHA tags, never overwritten |
-| Staging cluster | Shared | If it exists. See open question 13. |
+| Pre-prod cluster | Shared | One per project. See [Rollout](g-deployment-and-scaling.md#rollout). |
 | Eval baselines | Shared | `evals/*/baseline.json` in git. Changed only by PR. |
 | Object storage | Shared per environment | One bucket or prefix per environment |
 
@@ -390,7 +390,7 @@ Timeouts:
 | Migrations, set in `alembic/env.py` | `lock_timeout = '5s'`, `statement_timeout = '60s'` | A migration that waits behind a long transaction fails, instead of holding a lock queue that blocks all traffic. `CONCURRENTLY` and `VALIDATE` steps set `statement_timeout = 0` locally. |
 | App runtime, set by `ALTER ROLE` | `statement_timeout = '30s'`, `idle_in_transaction_session_timeout = '60s'` | An open, idle transaction holds locks that block DDL |
 
-A migration that hits `lock_timeout` fails the prestart Job. Helm stops, the old pods keep serving, and you rerun later.
+A migration that hits `lock_timeout` fails the prestart Job. Argo stops the sync, the old pods keep serving, and you rerun later.
 
 Batched backfills follow the [backfill table](#changing-an-existing-resource): in the migration under about 100k rows, as an outbox job above that.
 

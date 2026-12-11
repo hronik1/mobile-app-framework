@@ -162,7 +162,7 @@ Deployment, when `async` includes workflows:
 | --- | --- |
 | `Deployment` `temporal` and `Service` `temporal-frontend` (port 7233) | The `temporalio/server` image, all services in one process. `NUM_HISTORY_SHARDS=512`, set before first start. |
 | `Deployment` `temporal-ui` and `Service` | ClusterIP only. Reach it with `kubectl port-forward` until it sits behind auth. |
-| `Job` `temporal-schema` | Helm `pre-install,pre-upgrade` hook with a lower weight than `prestart`. Runs `temporal-sql-tool` from `temporalio/admin-tools`. |
+| `Job` `temporal-schema` | Argo CD `Sync` hook in wave 0, before the Temporal pods in wave 1. Runs `temporal-sql-tool` from `temporalio/admin-tools`. |
 | CloudNativePG `Database` `temporal` and `temporal_visibility`, role `temporal` | Same cluster as the app database. The `app_runtime` role has no access. |
 | `Deployment` `workflow-worker` | Backend image, command `python -m app.workflow_worker`. No Service. |
 | Compose | A `temporal` service running `temporal server start-dev` (SQLite, development only), and the same `workflow-worker`. |

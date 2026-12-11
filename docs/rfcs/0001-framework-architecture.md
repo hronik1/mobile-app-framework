@@ -71,7 +71,7 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-	vals["deploy/values/&lt;env&gt;.yaml<br/>+ image.tag=&lt;sha&gt;<br/>+ flags from deploy/flags/flags.json"] -- "helm upgrade --install<br/>--set-file flags=..." --> app
+	vals["deploy/ in git<br/>chart + values/&lt;env&gt;.yaml<br/>image.tag=&lt;sha&gt;<br/>flags from deploy/flags/flags.json"] -- "renders and syncs" --> argo
 	ghcr["GHCR<br/>ghcr.io/&lt;org&gt;/&lt;app&gt;:&lt;sha&gt;"] -- "pull image" --> node
 	tf[Terraform/OpenTofu<br/>+ cloud-init] -- "creates VM,<br/>installs k3s" --> node
 
@@ -86,12 +86,15 @@ flowchart TB
 		subgraph cnpg[cnpg-system]
 			op[CloudNativePG operator]
 		end
+		subgraph argocd[argocd]
+			argo[Argo CD<br/>Rollouts, Kargo]
+		end
 		subgraph app["app namespace"]
 			ingr[Ingress<br/>host per env]
 			sec[Secrets:<br/>DATABASE_URL, SECRET_KEY,<br/>S3 keys]
-			pre[Job prestart<br/>Helm pre-upgrade hook,<br/>alembic upgrade head]
+			pre[Job prestart<br/>Sync hook wave 0,<br/>alembic upgrade head]
 			apiSvc[Service api]
-			apiD[Deployment api<br/>backend image]
+			apiD[Rollout api<br/>canary 10/50/100%<br/>backend image]
 			wrkD[Deployment worker<br/>backend image,<br/>command app.worker, no Service]
 			fSvc[Service flagd]
 			fd[Deployment flagd]
@@ -100,7 +103,7 @@ flowchart TB
 			pvc[(PVC, local-path)]
 			vk[Valkey<br/>optional]
 			col[Deployment otel-collector]
-			tsch[Job temporal-schema<br/>Helm hook]
+			tsch[Job temporal-schema<br/>Sync hook wave 0]
 			tSvc[Service temporal-frontend]
 			tmp[Deployment temporal<br/>server]
 			tui[Deployment temporal-ui]
@@ -118,6 +121,7 @@ flowchart TB
 	pre -- "migrates first" --> pgc
 	pgc --> pvc
 	op -. manages .-> pgc
+	argo -- "applies chart" --> app
 	cm -. TLS secret for .-> ingr
 	sec -. env .-> apiD
 	sec -. env .-> wrkD
@@ -135,14 +139,14 @@ flowchart TB
 	class vk,tsch,tSvc,tmp,tui,wfw,osd,lgtm dim
 ```
 
-**Namespaces.** The RFC names only "the app namespace". This diagram picks a minimal set: `app` (chart objects and the Postgres cluster), `cnpg-system` (CloudNativePG operator), `cert-manager`, `observability` (optional self-hosted telemetry, off in production with a SaaS backend), and k3s's own `kube-system` (Traefik, local-path). Temporal and OpenSearch, when enabled, run in `app`.
+**Namespaces.** The RFC names only "the app namespace". This diagram picks a minimal set: `app` (chart objects and the Postgres cluster), `cnpg-system` (CloudNativePG operator), `cert-manager`, `argocd` (Argo CD, Argo Rollouts, and Kargo), `observability` (optional self-hosted telemetry, off in production with a SaaS backend), and k3s's own `kube-system` (Traefik, local-path). Temporal and OpenSearch, when enabled, run in `app`.
 
 **Reading the diagram.**
 
-- Terraform or OpenTofu creates the VM, DNS, and firewall. cloud-init installs k3s.
-- CI pushes the backend image to GHCR, tagged by git SHA. API, worker, workflow worker, and prestart pods pull the same image. Prestart runs `alembic upgrade head` as a Helm pre-upgrade hook and must finish before new API and worker pods roll.
+- Terraform or OpenTofu creates the VM, DNS, and firewall. cloud-init installs k3s and the Argo CD bootstrap. Argo CD then deploys the chart from this repo. See [Rollout](0001/g-deployment-and-scaling.md#rollout).
+- CI pushes the backend image to GHCR, tagged by git SHA. API, worker, workflow worker, and prestart pods pull the same image. Prestart runs `alembic upgrade head` as an Argo CD `Sync` hook in wave 0. It must finish before new API and worker pods roll in wave 1.
 - The worker and workflow worker Deployments have no Service, because they receive no requests. The worker polls Postgres. The workflow worker polls Temporal.
-- Flag definitions come from `deploy/flags/flags.json`. Helm reads files only inside the chart, so the deploy passes it with `--set-file`, and the chart renders the ConfigMap that flagd mounts.
+- Flag definitions come from `deploy/flags/flags.json`. Helm reads files only inside the chart, so the Argo CD Application passes it as a `fileParameters` entry, and the chart renders the ConfigMap that flagd mounts.
 - Secrets are Kubernetes Secrets. Only the prestart Job uses the `app_migrator` role.
 - Grey objects are optional, and OpenSearch is v1.1. Valkey, Temporal, and the observability namespace exist only when their feature is on.
 
@@ -183,7 +187,7 @@ Each appendix holds the full text of its area. This table lists where each area 
 | Verification and CI | [D. Verification and CI](0001/d-verification-and-ci.md) | One `./verify` entry point per layer. GitHub Actions runs the layers. k3d cannot show security groups or IAM. `./verify cloud` runs in a sandbox AWS account, nightly and on PRs that touch `infra/` or `deploy/`, with network and IAM probes. Environment parity: digest-pinned images, pinned toolchains, tests inside containers, multi-arch images (arm64 and amd64), and `./verify doctor`. Small-box and large-runner tiers. A skipped layer is never a pass. |
 | Clients (mobile, web), UI design system, starting a new app | [E. Clients and design](0001/e-clients-and-design.md) | Expo dev build for mobile. Trimmed web client stays. `@framework/tokens` as one source. `StyleSheet` with generated tokens on mobile. |
 | Upgrades for older apps, feature selection at creation | [F. Upgrades and feature selection](0001/f-upgrades-and-feature-selection.md) | Hybrid: versioned packages for runtime code, `copier update` for the scaffold. Feature questions in `copier.yml`. |
-| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default. The module contract is co-built in `infra/terraform/modules/` with a hard boundary, proven on AWS, and extracted with `git filter-repo` when a second project needs it.  Pod IAM by self-hosted OIDC issuer with one IAM role per ServiceAccount, plus IMDSv2 hop limit 1. |
+| Deployment and scaling | [G. Deployment and scaling](0001/g-deployment-and-scaling.md) | k3s in production too. Merge to `main` deploys to pre-prod through Argo CD. A promotion PR deploys to prod. CloudNativePG for in-cluster Postgres. AWS, GCP, and Azure through one Terraform module interface, AWS default. The module contract is co-built in `infra/terraform/modules/` with a hard boundary, proven on AWS, and extracted with `git filter-repo` when a second project needs it.  Pod IAM by self-hosted OIDC issuer with one IAM role per ServiceAccount, plus IMDSv2 hop limit 1. |
 | Platform services: cache, OpenTelemetry, feature flags, batching, object storage | [H. Platform services](0001/h-platform-services.md) | In-process cache first, Valkey at more than one replica. OTLP everywhere through the collector. OpenFeature with flagd. Stay sync for database access. Object storage behind our `Storage` interface, obstore recommended, direct mobile uploads by signed URL. |
 | Search, Postgres extensions | [I. Search and extensions](0001/i-search-and-extensions.md) | Search is a derived projection, v1.1, Postgres full text search first. One custom Postgres image everywhere. |
 | Security: SQL and prompt injection | [J. Security](0001/j-security.md) | Bound parameters and allowlists. Row-level security off by default. |
@@ -212,6 +216,11 @@ Brent approved these recommendations, so they are now decisions. The number is t
 | 29 | Postgres extensions | One custom Postgres image everywhere. Who generates pgvector embeddings stays open. | [I](0001/i-search-and-extensions.md) |
 | 30 | Search backend | Postgres full text search first. Whether OpenSearch is managed or in-cluster, and the v1.1 date, stay open. | [I](0001/i-search-and-extensions.md) |
 | new | GCP and Azure Terraform modules | Only `infra/terraform/modules/aws/` exists, cleanly modular. One machine-readable contract file, `infra/terraform/contract/contract.yaml`, declares the inputs and outputs of every cloud module. A `terraform test` asserts the AWS module matches it, and the contract doc is generated from it. A leak lint blocks AWS-specific identifiers outside the AWS module. A new cloud is a sibling `modules/<cloud>/` and counts as supported only after it passes the contract test and `./verify cloud` on that cloud. | [G](0001/g-deployment-and-scaling.md#clouds) |
+| new | Rollout tiers | PR CI runs `./verify`. Merge to `main` deploys to pre-prod. A PR that bumps `image.tag` in `deploy/values/prod.yaml` promotes to prod, and its review is the approval gate. Prod cadence is on demand at first. Deploys coalesce with a `concurrency` group. | [G](0001/g-deployment-and-scaling.md#rollout) |
+| new | Who deploys to production | Argo CD applies what is in git. People approve the promotion PR. No person and no CI job holds a prod kubeconfig. GitHub Environment required reviewers need Enterprise on private repos, so they are not used. | [G](0001/g-deployment-and-scaling.md#rollout) |
+| new | Pre-prod | A second small environment from the same Terraform module, in a separate AWS account. `./verify deploy` on k3d stays the PR check. | [G](0001/g-deployment-and-scaling.md#rollout) |
+| new | GitOps | Chart and values live in `deploy/`. Argo CD renders in the cluster, and nothing rendered is committed. Tag bumps touch only `deploy/values/`, and the build ignores that path. No Helm `lookup`, enforced by a lint. | [G](0001/g-deployment-and-scaling.md#gitops-with-argo-cd) |
+| new | Progressive delivery and rollback | Argo Rollouts canary at 10%, 50%, and 100% with metric analysis and automatic rollback. Kargo promotes. Roll back by moving the image tag. App rollback never runs Terraform. | [G](0001/g-deployment-and-scaling.md#progressive-delivery) |
 
 ## PR stack
 
@@ -238,7 +247,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | 17 | CI workflows, multi-arch images (arm64 and amd64) with buildx, CI on the prod arch, triggers for `./verify cloud` and Terraform static checks on PRs that touch `infra/` or `deploy/` | Green Actions run on the PR |
 | 18 | Packages, copier template with feature questions, `enable-feature` and `disable-feature`, `init-env`, new-app flow, upgrade path, contract snapshots | `copier copy`, then an answer-change round trip, then `./verify all` |
 | 19 | Helm chart with collector, flagd, optional Valkey, Temporal objects, and `postgres.image`. `/healthz`, `/readyz`, graceful shutdown, pool budget check, `./verify deploy` in CI. | `./verify deploy`, including the rolling-upgrade check |
-| 20 | Terraform module contract and AWS module in `infra/terraform/modules/`, the contract file `infra/terraform/contract/contract.yaml` with its `terraform test` and generated doc, the AWS leak lint, cloud-init for k3s, backups, OIDC issuer for pod IAM, manual `helm upgrade` deploy, `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
+| 20 | Terraform module contract and AWS module in `infra/terraform/modules/`, the contract file `infra/terraform/contract/contract.yaml` with its `terraform test` and generated doc, the AWS leak lint, cloud-init for k3s, backups, OIDC issuer for pod IAM, manual first deploy (install Argo CD, sync the chart), `./verify cloud` on 2 nodes in a sandbox AWS account with network and IAM probes, Terraform static checks | First manual deploy to the VM, `/healthz` over TLS, one `./verify cloud` run with probe output |
 | 21 | v1.1: extension image, `Database` extensions, pgvector | `./verify migrations backend deploy` |
 | 22 | v1.1: `SearchIndex`, Postgres backend, OpenSearch backend, `./verify search` | `./verify search`, `./verify search --real` |
 
@@ -255,11 +264,9 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 9. **Client support window.** How long must the backend serve an old mobile build before the minimum version moves up and forces an update? This sets how long expand and contract takes.
 10. **Backfill threshold.** Is 100k rows the right cutoff between a backfill in the migration and an outbox job?
 11. **Scaffold defaults.** Should `new-resource` generate a web page by default, or only with `--web`?
-12. **Who deploys to production.** A person with a scoped kubeconfig, or GitHub Actions through a GitHub environment with required approval? Who holds the kubeconfig?
-13. **Staging.** Does the app need a staging environment on k3s, or is `./verify deploy` on k3d enough before production?
-14. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
-15. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
-16. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
+12. **pgvector embeddings.** Who generates them, given that the backend LLM path is a non-goal? (The image part of former question 29 is decided.)
+13. **OpenSearch hosting and search timing.** If a resource moves to OpenSearch, managed or in the cluster? Is v1.1 the right date for search? (The backend part of former question 30 is decided: Postgres full text search first.)
+14. **Feature defaults.** Are the copier defaults right: `async: outbox`, `search: none`, `cache: in-process`, `flags: flagd`, `observability: otlp`, `llm: llama.rn`? May `async: none` stay a choice, given it removes scheduled jobs?
 
 ## Risks
 
@@ -277,7 +284,7 @@ Each PR includes its `./verify` output as proof. The stack lands together throug
 | Kubernetes learning curve | Compose stays for local dev. `./verify deploy` exercises the chart on every change to it. One chart, three values files. |
 | Single point of failure until nodes are added | One VM on day one. Add agent nodes, then an HA control plane (three server nodes). |
 | In-cluster database operations and backups | CloudNativePG with continuous archiving. Test a restore on a schedule. Move to managed Postgres. |
-| GHCR image or kubeconfig leaked from CI | Scoped kubeconfig limited to the app namespace, stored as a GitHub environment secret. SHA-tagged images. |
+| GHCR image or cloud credentials leaked from CI | CI holds no kubeconfig, because Argo CD pulls from git. AWS access is by OIDC role per env, and the prod-apply role trusts only `main`. SHA-tagged images. |
 | Rewriting test isolation breaks template tests | Port the module-scoped token fixtures in PR 2. Keep the 90% coverage gate from `test-backend.yml`. |
 | Code layout diverges from upstream | Upstream changes to `User` and `Item` need manual merges. Decided: move them (former open question 18). |
 | Valkey adds a stateful component | Optional, no persistence, and the app falls through to the loader when it is down |
