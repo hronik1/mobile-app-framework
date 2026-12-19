@@ -1,20 +1,24 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SetupError } from "./errors";
-import { run, type Run } from "./proc";
+import { run, type Run, stopChildren } from "./proc";
 import { dockerReachable } from "./system";
 
 const PLACEHOLDER_SECRET = "changethis";
 const SECRET_BYTES = 32;
+const RUN_ID_BYTES = 3;
+const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
 
 /**
- * A compose stack private to one layer run in one worktree. It uses its own
- * project name, image tag, and unpublished ports (except one ephemeral port for
- * the API), so it never touches the dev stack or another worktree's run.
+ * A compose stack private to one layer run. It uses its own project name, image
+ * tag, and unpublished ports (except one ephemeral port for the API), so it
+ * never touches the dev stack, another worktree's run, or a concurrent run in
+ * the same worktree.
  */
 export class Stack {
 	readonly project: string;
 	readonly env: Record<string, string>;
+	private downPromise: Promise<void> | undefined;
 
 	constructor(
 		readonly root: string,
@@ -22,11 +26,11 @@ export class Stack {
 		readonly log: string,
 	) {
 		const id = createHash("sha256").update(root).digest("hex").slice(0, 8);
-		this.project = `verify-${id}-${layer}`;
+		this.project = `verify-${id}-${layer}-${randomBytes(RUN_ID_BYTES).toString("hex")}`;
 		this.env = {
 			...stackEnv(root),
 			COMPOSE_PROJECT_NAME: this.project,
-			VERIFY_BACKEND_IMAGE: `${this.project}-backend:latest`,
+			VERIFY_BACKEND_IMAGE: `verify-${id}-${layer}-backend:latest`,
 		};
 	}
 
@@ -60,14 +64,50 @@ export class Stack {
 		if (!(await dockerReachable())) {
 			throw new SetupError("Docker is not reachable. Run ./verify doctor");
 		}
+		live.add(this);
+		installSignalTeardown();
 		await this.compose(["down", "-v", "--remove-orphans"]);
 		await this.must(["build", "backend"], "backend image build");
 		await this.must(["up", "-d", "--wait", ...services], `compose up ${services.join(" ")}`);
 	}
 
-	async down(): Promise<void> {
-		await this.compose(["down", "-v", "--remove-orphans"]);
+	/** Remove the stack's containers, volumes, and networks. Runs at most once per stack. */
+	down(): Promise<void> {
+		this.downPromise ??= this.compose(["down", "-v", "--remove-orphans"]).then(() => {
+			live.delete(this);
+			if (live.size === 0) removeSignalTeardown();
+		});
+		return this.downPromise;
 	}
+}
+
+const live = new Set<Stack>();
+let handlingSignal = false;
+
+/**
+ * On SIGINT or SIGTERM, stop the running commands, tear down every live stack,
+ * and exit with 128 plus the signal number. Without this, the default signal
+ * exit skips the `finally` blocks that call `down()`.
+ */
+async function onSignal(signal: keyof typeof SIGNAL_EXIT): Promise<void> {
+	if (handlingSignal) return;
+	handlingSignal = true;
+	await stopChildren();
+	await Promise.all([...live].map((stack) => stack.down()));
+	process.exit(SIGNAL_EXIT[signal]);
+}
+
+const onInterrupt = () => void onSignal("SIGINT");
+const onTerminate = () => void onSignal("SIGTERM");
+
+function installSignalTeardown(): void {
+	process.on("SIGINT", onInterrupt);
+	process.on("SIGTERM", onTerminate);
+}
+
+function removeSignalTeardown(): void {
+	process.off("SIGINT", onInterrupt);
+	process.off("SIGTERM", onTerminate);
 }
 
 /** Values from .env.example, with every `changethis` placeholder replaced by a fresh random secret. */

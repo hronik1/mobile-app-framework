@@ -34,6 +34,10 @@ function parseArgs(argv: string[]): Args {
 		if (!isFlag(arg)) names.push(arg);
 	}
 	if (targets.length === 0) throw new SetupError(USAGE);
+	const junit = passthrough.find((arg) => /^--junit-?xml(=|$)/.test(arg));
+	if (junit !== undefined) {
+		throw new SetupError(`${junit}: ./verify sets the JUnit output path itself, so it cannot be passed through`);
+	}
 	return { targets, label: names.join(" "), flags, passthrough };
 }
 

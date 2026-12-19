@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { Stack } from "./compose";
 import { parseJunit } from "./junit";
 import type { Outcome } from "./result";
@@ -9,8 +9,8 @@ const COVERAGE_GATE_MISSED = /Required test coverage of \d+% not reached/;
 /** ruff, then pytest with xdist inside the backend image, against a private Postgres. */
 export async function backend(ctx: LayerContext): Promise<Outcome> {
 	const out = `${ctx.root}/verify-out`;
-	const junit = `${out}/backend-junit.xml`;
 	const stack = new Stack(ctx.root, "backend", ctx.log);
+	const junit = `${out}/backend-${stack.project}-junit.xml`;
 	mkdirSync(out, { recursive: true });
 	rmSync(junit, { force: true });
 	try {
@@ -21,7 +21,7 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			// The image already holds the app code. Tests are not in the image.
 			"-v", `${ctx.root}/backend/tests:/app/backend/tests:ro`,
 			"-v", `${out}:/out`,
-			"-e", "JUNIT_XML=/out/backend-junit.xml",
+			"-e", `JUNIT_XML=/out/backend-${stack.project}-junit.xml`,
 			"-e", "COVERAGE_FILE=/tmp/.coverage",
 			"-e", "PYTHONDONTWRITEBYTECODE=1",
 			"-e", "RUFF_NO_CACHE=true",
@@ -41,6 +41,8 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 		}
 		return { kind: "pass", passed: counts.passed, total: counts.total, unit: "tests" };
 	} finally {
+		if (existsSync(junit)) copyFileSync(junit, `${out}/backend-junit.xml`);
+		rmSync(junit, { force: true });
 		await stack.down();
 	}
 }

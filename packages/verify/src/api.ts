@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { Stack } from "./compose";
 import { SetupError } from "./errors";
 import { parseJunit } from "./junit";
@@ -13,8 +13,8 @@ export async function api(ctx: LayerContext): Promise<Outcome> {
 		if (install.code !== 0) throw new SetupError(`bun install failed, see ${ctx.log}`);
 	}
 	const out = `${ctx.root}/verify-out`;
-	const junit = `${out}/api-junit.xml`;
 	const stack = new Stack(ctx.root, "api", ctx.log);
+	const junit = `${out}/api-${stack.project}-junit.xml`;
 	mkdirSync(out, { recursive: true });
 	rmSync(junit, { force: true });
 	try {
@@ -43,6 +43,8 @@ export async function api(ctx: LayerContext): Promise<Outcome> {
 		}
 		return { kind: "pass", passed: counts.passed, total: counts.total, unit: "checks" };
 	} finally {
+		if (existsSync(junit)) copyFileSync(junit, `${out}/api-junit.xml`);
+		rmSync(junit, { force: true });
 		await stack.down();
 	}
 }

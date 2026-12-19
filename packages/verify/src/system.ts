@@ -34,7 +34,10 @@ export function pinnedVersions(root: string): Map<string, string> {
 	return pins;
 }
 
+/** The daemon version, or undefined when the daemon is unreachable. */
 export async function dockerReachable(): Promise<string | undefined> {
-	const info = await run(["docker", "info", "--format", "{{.ServerVersion}}"]);
-	return info.code === 0 ? info.out.trim() : undefined;
+	// `docker info` exits 0 with an empty version when the daemon is unreachable. `docker version` exits 1.
+	const version = await run(["docker", "version", "--format", "{{.Server.Version}}"]);
+	const text = version.out.trim();
+	return version.code === 0 && /^\d/.test(text) ? text : undefined;
 }

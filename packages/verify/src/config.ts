@@ -70,5 +70,11 @@ export async function loadFeatures(root: string): Promise<Features> {
 	if (!(await file.exists())) {
 		throw new SetupError("framework.yml not found at the repo root");
 	}
-	return parseFeatures(Bun.YAML.parse(await file.text()));
+	let raw: unknown;
+	try {
+		raw = Bun.YAML.parse(await file.text());
+	} catch (error) {
+		throw new SetupError(`framework.yml: ${error instanceof Error ? error.message : String(error)}`);
+	}
+	return parseFeatures(raw);
 }

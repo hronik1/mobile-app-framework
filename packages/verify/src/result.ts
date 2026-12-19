@@ -27,7 +27,9 @@ const NAME_WIDTH = 11;
 const STATUS_WIDTH = 6;
 
 function line(name: string, status: string, rest: string): string {
-	return `verify ${name.padEnd(NAME_WIDTH)}${status.padEnd(STATUS_WIDTH)}${rest}`;
+	// A multi-layer label such as "backend api" is wider than NAME_WIDTH, so keep at least one space before the status.
+	const width = Math.max(NAME_WIDTH, name.length + 1);
+	return `verify ${name.padEnd(width)}${status.padEnd(STATUS_WIDTH)}${rest}`;
 }
 
 export function formatResult({ layer, outcome, seconds }: LayerResult): string {

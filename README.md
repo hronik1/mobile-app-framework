@@ -5,7 +5,7 @@ This repository started from the [fastapi/full-stack-fastapi-template](https://g
 A starter for mobile apps: an Expo client with an on-device LLM, a FastAPI backend, and Postgres, with one scripted check per layer. The design is in [RFC 0001](./docs/rfcs/0001-framework-architecture.md). Today the repo holds the trimmed upstream template, the FastAPI backend and the React web client, plus the [`./verify`](./ops/verify/README.md) entry point.
 
 [![Test Docker Compose](../../actions/workflows/test-docker-compose.yml/badge.svg)](../../actions/workflows/test-docker-compose.yml)
-[![Test Backend](../../actions/workflows/test-backend.yml/badge.svg)](../../actions/workflows/test-backend.yml)
+[![Verify](../../actions/workflows/verify.yml/badge.svg)](../../actions/workflows/verify.yml)
 
 ## Technology Stack and Features
 

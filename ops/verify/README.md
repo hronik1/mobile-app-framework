@@ -8,7 +8,7 @@ $ ./verify backend api
 $ ./verify backend -- -x -k login
 ```
 
-Arguments after `--` go to the layer. Today only `backend` uses them, and passes them to Pytest.
+Arguments after `--` go to the layer. Today only `backend` uses them, and passes them to Pytest. `./verify` rejects `--junitxml` and `--junit-xml` there, because it sets the JUnit output path itself.
 
 ## Layers built so far
 
@@ -22,7 +22,7 @@ Every other layer exits 2 with `not built yet (PR <n>)`, where `<n>` is its row 
 
 ## Isolation
 
-Each run uses its own compose project, `verify-<hash of the worktree path>-<layer>`, its own backend image tag, and fresh random secrets in place of every `changethis` value in `.env.example`. It publishes no fixed host ports. It never reads `.env`. A run does not touch your dev stack or a run in another worktree, and it removes its containers and volumes when it ends. The overlay is `ops/verify/compose.yml`.
+Each run uses its own compose project, `verify-<hash of the worktree path>-<layer>-<random per-run id>`, its own backend image tag, and fresh random secrets in place of every `changethis` value in `.env.example`. It publishes no fixed host ports. It never reads `.env`. A run does not touch your dev stack, a run in another worktree, or a concurrent run in the same worktree. It removes its containers, volumes, and networks when it ends, including when it receives SIGINT or SIGTERM. The overlay is `ops/verify/compose.yml`.
 
 ## Output
 

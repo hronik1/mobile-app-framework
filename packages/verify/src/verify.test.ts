@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
-import { type Features, parseFeatures } from "./config";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Stack } from "./compose";
+import { type Features, loadFeatures, parseFeatures } from "./config";
 import { SetupError } from "./errors";
 import { parseJunit } from "./junit";
 import { plan } from "./layers";
-import { exitCode, type LayerResult, type Outcome } from "./result";
+import { exitCode, formatSummary, type LayerResult, type Outcome } from "./result";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FEATURES: Features = {
@@ -117,5 +120,52 @@ describe("./verify", () => {
 		expect(code).toBe(0);
 		const json = await Bun.file(`${ROOT}/verify-out/search.json`).json();
 		expect(json.outcome).toEqual({ kind: "skip", reason: "feature search off", required: false });
+	});
+});
+
+describe("regressions from review", () => {
+	test("doctor fails with exit 2 when the Docker daemon is unreachable", async () => {
+		const proc = Bun.spawn([ROOT + "/verify", "doctor"], {
+			cwd: ROOT,
+			env: { ...process.env, DOCKER_HOST: "tcp://127.0.0.1:1" },
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+		expect(await proc.exited).toBe(2);
+		expect(out).toMatch(/ERR\s+docker/);
+	});
+
+	test("a malformed framework.yml is a setup error with exit 2", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "verify-config-"));
+		writeFileSync(join(dir, "framework.yml"), "features: [unclosed\n");
+		try {
+			await expect(loadFeatures(dir)).rejects.toThrow(SetupError);
+			await expect(loadFeatures(dir)).rejects.toThrow(/framework\.yml:/);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	for (const arg of ["--junitxml=/tmp/alt.xml", "--junitxml", "--junit-xml=/tmp/alt.xml", "--junit-xml"]) {
+		test("rejects passthrough " + arg + " with exit 2", async () => {
+			const extra = arg.includes("=") ? [arg] : [arg, "/tmp/alt.xml"];
+			const { code, out } = await verify("backend", "--", ...extra);
+			expect(code).toBe(2);
+			expect(out).toContain("cannot be passed through");
+		});
+	}
+
+	test("two stacks for the same layer in one checkout get different compose projects", () => {
+		const a = new Stack(ROOT, "backend", "/dev/null");
+		const b = new Stack(ROOT, "backend", "/dev/null");
+		expect(a.project).not.toBe(b.project);
+		expect(a.project).toMatch(/^verify-[0-9a-f]{8}-backend-[0-9a-f]{6}$/);
+		expect(a.env.VERIFY_BACKEND_IMAGE).toBe(b.env.VERIFY_BACKEND_IMAGE);
+	});
+
+	test("a multi-layer summary keeps a space before the status", () => {
+		const summary = formatSummary("backend api", [result(pass), result(pass)], false, "abc1234");
+		expect(summary).toContain("verify backend api PASS");
 	});
 });
