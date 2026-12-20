@@ -172,3 +172,55 @@ GitHub Actions.
 | Terraform apply, prod | Merge of an infra promotion PR. The role trusts only `main`. | `ubuntu-latest`, prod OIDC role |
 
 Remove these upstream workflows: `deploy.yml`, `deploy-docker-compose.yml`, `create-draft-release.yml`, `prepare-release.yml`, `issue-manager.yml`, `add-to-project.yml`, `smokeshow.yml`, `detect-conflicts.yml`, and `guard-dependencies.yml`. The last one gates dependency PRs on membership in the upstream org. Fold `test-backend.yml`, `playwright.yml`, and `test-docker-compose.yml` into jobs that call `./verify`. Keep `zizmor.yml`. Keep `pre-commit.yml` without its auto-push step, which needs the upstream `tiangolo/pr-push` app. Upstream workflows trigger on pushes to `master`. Retarget every kept workflow to `main`.
+
+## Auto-merge readiness
+
+This repo and every app that copier creates from it aim to pass the five `auto-merge-readiness` gates. Gates 1 to 3 ship in git, so every scaffolded app has them from its first commit. Gates 4 and 5 live in GitHub settings and review history, so each repo sets them up after creation.
+
+| Gate | Requirement | Where it comes from | Ships out of the box |
+| --- | --- | --- | --- |
+| 1 | Behavior-level CI | `./verify` runs real behavior checks as required CI checks, see [Entry point](#entry-point) and [CI](#ci). A repo-local `verify-*` skill, generated with `create-verification-skill`, tells agents which command proves which behavior. | Yes |
+| 2 | Enforced lints and types | Formatting, static analysis, and type checks fail CI in every layer, see [Enforced lints and types](#enforced-lints-and-types). | Yes |
+| 3 | Written repo rules | One short `RULES.md` at the repo root, see [Written repo rules](#written-repo-rules). | Yes |
+| 4 | Branch protection and a separate reviewer | GitHub branch protection on `main` requires green CI and approval from a reviewer who is not the author, and blocks force-pushes. `CODEOWNERS` covers the guardrail files (`.github/workflows/`, lint and type configs, `./verify`, and `ops/verify/`) and `infra/`. | No, per repo |
+| 5 | Clean shadow record | About two weeks of shadow review, or a representative run of PRs, with every human miss encoded back into a lint, test, or rule. The repo graduates to auto-merge after that. | No, per repo |
+
+### Enforced lints and types
+
+Every lint and type check runs in CI and fails the build. No check is advisory only. The checks below are part of Gate 2:
+
+- `frontend/`: `tsc --noEmit`, next to the existing Biome check.
+- `packages/verify/` and `ops/verify/`: Biome, next to their existing `tsc` check.
+- CI workflows read tool versions from `.tool-versions` and never hardcode them. `pre-commit.yml` reads its bun version from that file.
+- The cloud-leak lint, see [Clouds](g-deployment-and-scaling.md#clouds).
+- The workflow lint, which allows workflows to call only `./deploy` and `./verify`, see [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers).
+- Mobile lints, such as the accessibility lint on `mobile/`, see [UI design system](e-clients-and-design.md#ui-design-system).
+
+When a human reviewer catches a rule violation, the same PR adds a lint, type, or test that fails on that violation, so the catch cannot recur. A miss found in shadow review is encoded the same way.
+
+### Written repo rules
+
+`RULES.md` is the single source of truth for the repo's rules. It ships in this repo and in the copier scaffold, and `copier update` carries changes to it into older apps. It stays short. Other docs link to `RULES.md` instead of copying its rules.
+
+It states:
+
+- Layer boundaries between the backend, the worker, the clients, and infra.
+- No cloud or server SDK leaks into app code or `mobile/`, see [Uploads and images](h-platform-services.md#uploads-and-images).
+- `./verify` is the single CI entry point, and workflows call only `./verify` and `./deploy`.
+- Migration and API contract rules: expand and contract, and the contract snapshots, see [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource).
+- Scope tripwires. A PR that touches any of these goes to a human reviewer, even after auto-merge is on:
+  - Guardrails: CI workflows, lint and type configs, verification scripts, and branch protection.
+  - Dependencies and lockfiles.
+  - Permissions, secrets, auth, and security boundaries.
+  - Breaking changes to the public CLI, API, or schema.
+  - Diffs over about 800 changed non-generated lines or over 20 non-generated files. Lockfiles and generated snapshots do not count.
+
+### Optional formal verification
+
+`create-formal-verification-skill` adds optional hardening for high-stakes state machines and protocols, where a bug costs the most and tests reach the least. Candidates in this design:
+
+- Outbox and notification fan-out: idempotent handling and keyset paging, see [Async](b-async-and-workflows.md#async-outbox-handlers-and-workflows) and [From event to delivery](k-notifications-and-realtime.md#from-event-to-delivery).
+- Realtime sequence ordering, and E2EE device key rotation and revocation, see [Realtime pub/sub](k-notifications-and-realtime.md#realtime-pubsub).
+- Kargo promotion and rollback between pre-prod and prod, see [Progressive delivery](g-deployment-and-scaling.md#progressive-delivery).
+
+None of the five gates requires formal verification.
