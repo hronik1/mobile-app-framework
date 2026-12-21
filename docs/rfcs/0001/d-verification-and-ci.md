@@ -180,9 +180,9 @@ This repo and every app that copier creates from it aim to pass the five `auto-m
 | Gate | Requirement | Where it comes from | Ships out of the box |
 | --- | --- | --- | --- |
 | 1 | Behavior-level CI | `./verify` runs real behavior checks as required CI checks, see [Entry point](#entry-point) and [CI](#ci). A repo-local `verify-*` skill, generated with `create-verification-skill`, tells agents which command proves which behavior. | Yes |
-| 2 | Enforced lints and types | Formatting, static analysis, and type checks fail CI in every layer, see [Enforced lints and types](#enforced-lints-and-types). | Yes |
+| 2 | Enforced lints, types, and PR hygiene | Formatting, static analysis, and type checks fail CI in every layer. A PR-size check caps non-generated diffs, and a freshness check catches hand-edited generated clients. See [Enforced lints and types](#enforced-lints-and-types) and [PR hygiene](#pr-hygiene). | Yes |
 | 3 | Written repo rules | One short `RULES.md` at the repo root, see [Written repo rules](#written-repo-rules). | Yes |
-| 4 | Branch protection and a separate reviewer | GitHub branch protection on `main` requires green CI and approval from a reviewer who is not the author, and blocks force-pushes. `CODEOWNERS` covers the guardrail files (`.github/workflows/`, lint and type configs, `./verify`, and `ops/verify/`) and `infra/`. | No, per repo |
+| 4 | Branch protection and a separate reviewer | GitHub branch protection on `main` requires green CI and approval from a reviewer who is not the author, and blocks force-pushes. `CODEOWNERS` covers the guardrail files (`.github/workflows/`, lint and type configs, `./verify`, `ops/verify/`, `.gitattributes`, and `RULES.md`) and `infra/`. | No, per repo |
 | 5 | Clean shadow record | About two weeks of shadow review, or a representative run of PRs, with every human miss encoded back into a lint, test, or rule. The repo graduates to auto-merge after that. | No, per repo |
 
 ### Enforced lints and types
@@ -195,25 +195,34 @@ Every lint and type check runs in CI and fails the build. No check is advisory o
 - The cloud-leak lint, see [Clouds](g-deployment-and-scaling.md#clouds).
 - The workflow lint, which allows workflows to call only `./deploy` and `./verify`, see [Deploy drivers](g-deployment-and-scaling.md#deploy-drivers).
 - Mobile lints, such as the accessibility lint on `mobile/`, see [UI design system](e-clients-and-design.md#ui-design-system).
+- Import boundaries between layers, and a lint that bans server and cloud SDKs in `mobile/`.
+- `knip` for unused exports and dead code on the TypeScript and Expo side. It is situational. Add it only where it runs without false-positive noise.
 
 When a human reviewer catches a rule violation, the same PR adds a lint, type, or test that fails on that violation, so the catch cannot recur. A miss found in shadow review is encoded the same way.
 
 ### Written repo rules
 
-`RULES.md` is the single source of truth for the repo's rules. It ships in this repo and in the copier scaffold, and `copier update` carries changes to it into older apps. It stays short. Other docs link to `RULES.md` instead of copying its rules.
+`RULES.md` ships in this repo and in the copier scaffold, and `copier update` carries changes to it into older apps. It stays tiny. Other docs link to `RULES.md` instead of copying its rules.
 
-It states:
+`RULES.md` holds judgment-only, repo-specific, falsifiable invariants and nothing else:
 
-- Layer boundaries between the backend, the worker, the clients, and infra.
-- No cloud or server SDK leaks into app code or `mobile/`, see [Uploads and images](h-platform-services.md#uploads-and-images).
-- `./verify` is the single CI entry point, and workflows call only `./verify` and `./deploy`.
-- Migration and API contract rules: expand and contract, and the contract snapshots, see [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource).
-- Scope tripwires. A PR that touches any of these goes to a human reviewer, even after auto-merge is on:
-  - Guardrails: CI workflows, lint and type configs, verification scripts, and branch protection.
+- Product and scope anti-goals, such as the [non-goals](../0001-framework-architecture.md#non-goals).
+- Operational boundaries, such as who approves a publish to npm or PyPI.
+- Security and design invariants on new code paths that static analysis cannot decide, such as what a new resource must never expose.
+- Scope tripwires. A PR that touches any of these goes to a maintainer for review, even after auto-merge is on:
+  - Guardrails: CI workflows, lint and type configs, verification scripts, `.gitattributes`, `RULES.md`, and branch protection.
   - Dependencies and lockfiles.
   - Permissions, secrets, auth, and security boundaries.
   - Breaking changes to the public CLI, API, or schema.
-  - Diffs over about 800 changed non-generated lines or over 20 non-generated files. Lockfiles and generated snapshots do not count.
+  - Diffs over the [PR-size hard cap](#pr-hygiene).
+
+A `/no-prose` pass comes before `RULES.md` is written, and again whenever a rule is added. Any rule that a tool can check moves into a lint, static analysis, a type, or a test, and stays out of `RULES.md`. Examples are import boundaries, banned server SDKs in `mobile/` (see [Uploads and images](h-platform-services.md#uploads-and-images)), format and schema invariants, the workflow lint that makes `./verify` the single CI entry point, and the expand-and-contract migration rules (see [Changing an existing resource](a-backend-and-data.md#changing-an-existing-resource)). `RULES.md` may link to such a check, but it does not restate it.
+
+### PR hygiene
+
+- **Generated files.** `.gitattributes` marks only pure generated files with `linguist-generated=true`: `frontend/src/client/**`, `mobile/src/client/**`, other generated OpenAPI clients, `uv.lock`, and `bun.lock`. One-shot scaffolds that people edit afterward, such as the output of `./scripts/new-resource`, are never marked. `.gitattributes` ships in this repo and in the copier scaffold.
+- **PR size.** A fast CI check counts changed lines and files, and skips files that `git check-attr linguist-generated` reports as generated. A PR targets at most 400 non-generated lines and 10 non-generated files. The hard cap is 800 lines and 20 files. A PR over the cap fails the check unless it carries the `needs-human-review` label. That label is the escape hatch for a genuinely unsplittable change, such as a mechanical rename or a formatter sweep. Such a PR may instead explain in its body why it cannot be split.
+- **Generated client freshness.** A CI check runs the client generator (`./scripts/generate-client.sh`) and then `git diff --exit-code` on the client paths. It runs on every PR, including PRs that edit only the generated client paths, so a hand edit to `frontend/src/client/` or `mobile/src/client/` fails CI.
 
 ### Optional formal verification
 

@@ -37,7 +37,8 @@ mobile-app-framework/
 ├── verify                   # entry point script
 ├── deploy                   # entry point script for rollout, see appendix G
 ├── framework.yml            # enabled features, written by copier, read by ./verify
-├── RULES.md                 # repo rules, see appendix D, auto-merge readiness
+├── RULES.md                 # judgment-only repo rules, see appendix D, auto-merge readiness
+├── .gitattributes           # linguist-generated=true on pure generated files, see appendix D, PR hygiene
 ├── backend/extensions.txt   # declared Postgres extensions
 ├── infra/
 │   └── terraform/           # modules/aws, contract/, envs/. cloud-init installs k3s.

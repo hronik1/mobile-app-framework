@@ -138,7 +138,7 @@ cloud-init is one shared template, rendered with the join token and the k3s vers
 
 | Concern | AWS (default) | GCP | Azure |
 | --- | --- | --- | --- |
-| VM | EC2 on Graviton (arm64), to match Brent's M-series Mac | Compute Engine, arm64 (Axion) or amd64 | Virtual Machines, arm64 (Cobalt) or amd64 |
+| VM | EC2 on Graviton (arm64), to match arm64 dev machines | Compute Engine, arm64 (Axion) or amd64 | Virtual Machines, arm64 (Cobalt) or amd64 |
 | DNS | Route 53 | Cloud DNS | Azure DNS |
 | Backups and uploads | S3 | Cloud Storage (GCS) | Azure Blob Storage |
 | Managed Postgres, later | RDS for PostgreSQL | Cloud SQL for PostgreSQL | Azure Database for PostgreSQL |

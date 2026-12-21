@@ -20,9 +20,9 @@
 | `@framework/llm` | `LLM` interface, `FakeLLM`, `LlamaRnLLM`, contract tests |
 | `@framework/verify` | `./verify` runner, output format, api checks, eval runner and scorer helpers |
 
-Publishing to npm or PyPI does not happen without Brent's approval. Until then, apps consume packages through git tags (`git+https://...@framework-core-v0.3.0`) and workspace refs in the example app.
+Publishing to npm or PyPI does not happen without maintainer approval. Until then, apps consume packages through git tags (`git+https://...@framework-core-v0.3.0`) and workspace refs in the example app.
 
-**Scaffold.** Files the app owns come from a copier template: app screens, models, compose files, CI workflows, `RULES.md`, and config. Apps run `copier update` to pull scaffold changes as a 3-way merge. When a major version breaks app code, the release ships a codemod (Python `libcst` or JS `jscodeshift`) and an upgrade guide.
+**Scaffold.** Files the app owns come from a copier template: app screens, models, compose files, CI workflows, `RULES.md`, `.gitattributes`, and config. Apps run `copier update` to pull scaffold changes as a 3-way merge. When a major version breaks app code, the release ships a codemod (Python `libcst` or JS `jscodeshift`) and an upgrade guide.
 
 **Release gate.** Every framework release runs `./verify all` on the example app, after both a fresh `copier copy` and a `copier update` from the previous minor version. A release that fails either path does not ship. Each major version gets an upgrade guide in `docs/upgrades/`.
 
