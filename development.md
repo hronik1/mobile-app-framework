@@ -4,9 +4,10 @@
 
 For local development, run PostgreSQL and Mailpit with Docker Compose, and run the FastAPI and Vite development servers locally.
 
-Start the supporting services:
+Create `.env` from the committed defaults, then start the supporting services:
 
 ```bash
+cp .env.example .env
 docker compose up -d db mailpit
 ```
 
@@ -87,8 +88,6 @@ The main `compose.yml` file contains the configuration shared by the whole stack
 
 The `compose.override.yml` file adds local development settings, such as mounting the source code as a volume. Docker Compose also loads it automatically and applies it on top of `compose.yml`.
 
-The `compose.deploy.yml` file contains the deployment-specific settings, including HTTPS and automatic certificate handling. It is explicitly combined with `compose.yml` when deploying the application.
-
 The backend reads local settings from the `.env` file. Docker Compose also uses it for variable interpolation and passes the settings each container needs.
 
 After changing variables, make sure you restart the stack:
@@ -99,9 +98,15 @@ docker compose watch
 
 ## The `.env` File
 
-The tracked `.env` file contains local development defaults, passwords, and other configuration. Its hostnames use `localhost` for processes running on your machine. Docker Compose overrides hostnames such as the database and SMTP server with their Compose service names.
+`.env` is gitignored. Create it from the committed `.env.example`:
 
-Do not store deployment secrets in `.env`. Configure them as described in the [FastAPI Cloud deployment guide](./deployment.md) or the [Docker Compose deployment guide](./deployment-docker-compose.md).
+```bash
+cp .env.example .env
+```
+
+`.env.example` contains local development defaults, passwords, and other configuration. Its hostnames use `localhost` for processes running on your machine. Docker Compose overrides hostnames such as the database and SMTP server with their Compose service names.
+
+Do not store deployment secrets in `.env`.
 
 ## Pre-commit Hooks and Code Linting
 
