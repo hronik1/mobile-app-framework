@@ -66,6 +66,13 @@ repos:
         language: unsupported
         files: ^backend/app/.*\.py$|^backend/pyproject\.toml$|^uv\.lock$|^frontend/openapi-ts\.config\.ts$|^scripts/generate-client\.sh$
 
+      - id: verify-runner
+        name: verify runner tests and types
+        entry: bash -c 'cd packages/verify && bun test src && bunx tsc --noEmit -p .'
+        language: unsupported
+        files: ^(packages/verify/|ops/verify/|verify$|framework\.yml$|\.tool-versions$)
+        pass_filenames: false
+
       - id: zizmor
         name: zizmor
         language: python

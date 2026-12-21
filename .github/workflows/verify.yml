@@ -1,0 +1,33 @@
+name: verify
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    # PR 17 adds the remaining layers, the arm64 runner, and the macOS jobs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: ./verify doctor
+      - run: ./verify backend api --json
+      - name: Upload verify-out
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: verify-out
+          path: verify-out
+          include-hidden-files: true
+          retention-days: 14
