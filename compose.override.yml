@@ -68,6 +68,10 @@ services:
       SMTP_PORT: "1025"
       SMTP_TLS: "false"
 
+  prestart:
+    environment:
+      FASTAPI_ENV: "development"
+
   mailpit:
     image: axllent/mailpit
     ports:
