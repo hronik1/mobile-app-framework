@@ -8,9 +8,9 @@ The mobile app is an Expo dev build in TypeScript with expo-router. It needs a d
 
 ### Web
 
-The template's React/Vite frontend stays, trimmed to login, sign-up, password reset, user settings, items, and the admin view. Items stay because `./verify api` and `./verify e2e` use them as the example resource. Trimming removes the upstream branding, the deploy config, and any page the example app does not use. `./verify web` runs its Playwright suite.
+The template's React/Vite frontend stays, trimmed to login, sign-up, password reset, user settings, and items. Items stay because `./verify api` and `./verify e2e` use them as the example resource. Trimming removes the upstream branding, the deploy config, and any page the example app does not use. `./verify web` runs its Playwright suite.
 
-It already uses the generated client and has e2e tests. A second client shows the API is not shaped around mobile screens, and it doubles as an admin view. The cost is two clients and one more verify layer to keep green on every API change. Apps that never ship web answer `keep_web: false` in copier.
+It already uses the generated client and has e2e tests. A second client shows the API is not shaped around mobile screens. Support and admin tools do not live in the public web app; a separate VPN-only support/admin panel is planned for v1.2. The cost is two clients and one more verify layer to keep green on every API change. Apps that never ship web answer `keep_web: false` in copier.
 
 ## Design bootstrapping
 

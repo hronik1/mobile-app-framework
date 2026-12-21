@@ -8,7 +8,7 @@
 
 ## Summary
 
-This repo becomes a framework for mobile apps with an on-device LLM. It keeps the template's FastAPI backend and React web client. It adds an Expo app, an LLM interface with fake and real runtimes, a Postgres outbox with a worker, durable workflows on Temporal, push notifications, realtime topics with end-to-end encryption, image uploads, two-factor auth, shared design tokens, and one `./verify` command per layer. Merges deploy to pre-prod through Argo CD, and a promotion PR deploys to prod. A new app picks its features (async, web, search, cache, flags, observability, LLM, push, realtime, deploy driver) when it is created and can change them later. Search and extra Postgres extensions are designed in v1 and ship in v1.1. Video ships in v1.2. Apps take framework updates through versioned packages and `copier update`.
+This repo becomes a framework for mobile apps with an on-device LLM. It keeps the template's FastAPI backend and React web client. It adds an Expo app, an LLM interface with fake and real runtimes, a Postgres outbox with a worker, durable workflows on Temporal, push notifications, realtime topics with end-to-end encryption, image uploads, two-factor auth, shared design tokens, and one `./verify` command per layer. Merges deploy to pre-prod through Argo CD, and a promotion PR deploys to prod. A new app picks its features (async, web, search, cache, flags, observability, LLM, push, realtime, deploy driver) when it is created and can change them later. Search and extra Postgres extensions are designed in v1 and ship in v1.1. Video and a separate VPN-only support/admin panel ship in v1.2. Apps take framework updates through versioned packages and `copier update`.
 
 ## Architecture at a glance
 
@@ -186,6 +186,7 @@ The framework does not build that app. The app is the bar. `./verify scaffold --
 - Kafka or any replayable event log. Debezium into Kafka is future work.
 - Search and extra Postgres extensions in v1. v1 designs the slots. v1.1 ships pgvector, PostGIS, and search.
 - Video upload and playback. They ship in v1.2, because resumable uploads differ per cloud.
+- A support and admin panel in v1. It will ship in v1.2 as a separate app reachable only over a VPN, not inside the public web client.
 - Publishing packages to npm or PyPI. That needs maintainer approval first.
 - Deploying to GCP or Azure for real. AWS is the default and is deployed nightly. Only the AWS Terraform module exists. GCP and Azure modules are added later as siblings, and a cloud counts as supported only after `./verify cloud` passes on it.
 
@@ -259,7 +260,7 @@ The maintainers approved these recommendations, so they are now decisions. The n
 | new | Yardstick | A swipe-to-match gym-partner finder is the bar for "stupidly simple to create, deploy, and monitor". The framework does not build it. `./verify scaffold --yardstick` tracks time and command count. | [Yardstick](#yardstick) |
 | new | Entry-point names | Root commands stay `./verify` and `./deploy`. Their data directories move to `ops/verify/` and `ops/deploy/`, so no file and directory share a name. | [A](0001/a-backend-and-data.md#repo-layout) |
 | new | Auto-merge readiness | This repo and every scaffolded app ship Gates 1 to 3 out of the box: behavior-level CI through `./verify` plus a `verify-*` skill, enforced lints and types plus the PR-size and generated-client freshness checks in every layer, `.gitattributes`, and a judgment-only `RULES.md`. Gates 4 (branch protection and `CODEOWNERS`) and 5 (shadow review) are set up per repo. | [D](0001/d-verification-and-ci.md#auto-merge-readiness) |
-| new | Releases | v1 is this stack. v1.1 adds pgvector, PostGIS, and search. v1.2 adds video upload and playback. | [I](0001/i-search-and-extensions.md#postgres-extensions), [H](0001/h-platform-services.md#uploads-and-images) |
+| new | Releases | v1 is this stack. v1.1 adds pgvector, PostGIS, and search. v1.2 adds video upload and playback and a separate VPN-only support/admin panel. | [I](0001/i-search-and-extensions.md#postgres-extensions), [H](0001/h-platform-services.md#uploads-and-images) |
 
 ## PR stack
 
