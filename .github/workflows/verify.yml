@@ -26,7 +26,7 @@ jobs:
         with:
           bun-version-file: .tool-versions
       - run: ./verify doctor
-      - run: ./verify backend api --json
+      - run: ./verify backend migrations api --json
       - name: Upload verify-out
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
