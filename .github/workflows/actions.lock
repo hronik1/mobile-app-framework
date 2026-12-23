@@ -13,6 +13,8 @@ workflows:
         - 'mxschmitt/action-tmate@v3.24'
         - 'oven-sh/setup-bun@v2.2.0'
         - 're-actors/alls-green@v1.3.0'
+    '.github/workflows/pr-size.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/pre-commit.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
