@@ -7,9 +7,6 @@ x-backend-env: &backend-env
   SMTP_USER: ${SMTP_USER:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   EMAILS_FROM_EMAIL: ${EMAILS_FROM_EMAIL}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Variable not set}
-  APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?Variable not set}
-  APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?Variable not set}
   DATABASE_URL: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:?Variable not set}@db:5432/app
   SENTRY_DSN: ${SENTRY_DSN:-}
 
@@ -74,6 +71,9 @@ services:
     command: python -m app.db.provision
     environment:
       <<: *backend-env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Variable not set}
+      APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?Variable not set}
+      APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?Variable not set}
 
   prestart:
     image: backend:latest

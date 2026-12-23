@@ -46,11 +46,13 @@ def get_url():
 
 def set_migration_timeouts() -> None:
     # A migration that waits behind a long transaction fails instead of
-    # queueing a lock that blocks all traffic. SET LOCAL lasts for the current
-    # transaction and applies to each autocommit block. See
+    # queueing a lock that blocks all traffic. Session-level SET, not SET
+    # LOCAL, so the timeouts also hold inside autocommit blocks such as
+    # CREATE INDEX CONCURRENTLY. Each Alembic run uses its own NullPool
+    # connection, which is closed afterwards. See
     # docs/rfcs/0001/a-backend-and-data.md#postgres-locks
-    context.execute("SET LOCAL lock_timeout = '5s'")
-    context.execute("SET LOCAL statement_timeout = '60s'")
+    context.execute("SET lock_timeout = '5s'")
+    context.execute("SET statement_timeout = '60s'")
 
 
 def run_migrations_offline():

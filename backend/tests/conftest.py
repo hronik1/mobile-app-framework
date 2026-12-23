@@ -34,6 +34,15 @@ from tests.utils.utils import get_superuser_token_headers
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
+# Role setup passwords for the test databases. ./verify mounts them only into
+# the test run. On a host, they come from the environment or ../.env.
+_test_db_env = Path(__file__).resolve().parents[2] / ".verify-test-db.env"
+if _test_db_env.exists():
+    for _line in _test_db_env.read_text().splitlines():
+        _key, _, _value = _line.partition("=")
+        if _key:
+            os.environ.setdefault(_key, _value)
+
 
 def _admin_url(database: str) -> URL:
     """Superuser URL. Creating databases and roles needs the superuser."""

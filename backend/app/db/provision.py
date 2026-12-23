@@ -9,6 +9,7 @@ docs/rfcs/0001/i-search-and-extensions.md#postgres-extensions.
 
 import sys
 from pathlib import Path
+from typing import LiteralString
 
 from psycopg import Connection, sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,16 +44,17 @@ def role_url(url: str | URL, role: str, password: str) -> URL:
     return make_url(str(url)).set(username=role, password=password)
 
 
+def _run(conn: Connection, statement: LiteralString, *args: sql.Composable) -> None:
+    conn.execute(sql.SQL(statement).format(*args))
+
+
 def _ensure_role(conn: Connection, role: str, password: str) -> None:
     exists = conn.execute(
         "SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)
     ).fetchone()
     verb = sql.SQL("ALTER" if exists else "CREATE")
-    conn.execute(
-        sql.SQL(
-            "{} ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}"
-        ).format(verb, sql.Identifier(role), sql.Literal(password))
-    )
+    attrs = "WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}"
+    _run(conn, "{} ROLE {} " + attrs, verb, sql.Identifier(role), sql.Literal(password))
 
 
 def provision(
@@ -62,6 +64,8 @@ def provision(
     settings = ProvisionSettings()
     extensions = declared_extensions() if extensions is None else extensions
     admin = admin_url.set(drivername="postgresql", database="postgres")
+    runtime = sql.Identifier(RUNTIME)
+    migrator = sql.Identifier(MIGRATOR)
     with Connection.connect(
         admin.render_as_string(hide_password=False), autocommit=True
     ) as conn:
@@ -75,15 +79,11 @@ def provision(
             RUNTIME,
             require("APP_RUNTIME_PASSWORD", settings.APP_RUNTIME_PASSWORD),
         )
-        conn.execute(
-            sql.SQL("ALTER ROLE {} SET statement_timeout = '30s'").format(
-                sql.Identifier(RUNTIME)
-            )
-        )
-        conn.execute(
-            sql.SQL(
-                "ALTER ROLE {} SET idle_in_transaction_session_timeout = '60s'"
-            ).format(sql.Identifier(RUNTIME))
+        _run(conn, "ALTER ROLE {} SET statement_timeout = '30s'", runtime)
+        _run(
+            conn,
+            "ALTER ROLE {} SET idle_in_transaction_session_timeout = '60s'",
+            runtime,
         )
         for database in databases:
             db = sql.Identifier(database)
@@ -91,55 +91,38 @@ def provision(
                 "SELECT 1 FROM pg_database WHERE datname = %s", (database,)
             ).fetchone()
             if exists:
-                conn.execute(
-                    sql.SQL("ALTER DATABASE {} OWNER TO {}").format(
-                        db, sql.Identifier(MIGRATOR)
-                    )
-                )
+                _run(conn, "ALTER DATABASE {} OWNER TO {}", db, migrator)
             else:
-                conn.execute(
-                    sql.SQL("CREATE DATABASE {} OWNER {}").format(
-                        db, sql.Identifier(MIGRATOR)
-                    )
-                )
-            conn.execute(
-                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                    db, sql.Identifier(RUNTIME)
-                )
-            )
+                _run(conn, "CREATE DATABASE {} OWNER {}", db, migrator)
+            _run(conn, "GRANT CONNECT ON DATABASE {} TO {}", db, runtime)
     for database in databases:
         target = admin.set(database=database).render_as_string(hide_password=False)
         with Connection.connect(target, autocommit=True) as conn:
             for extension in extensions:
-                conn.execute(
-                    sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(
-                        sql.Identifier(extension)
-                    )
+                _run(
+                    conn, "CREATE EXTENSION IF NOT EXISTS {}", sql.Identifier(extension)
                 )
-            conn.execute(
-                sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(
-                    sql.Identifier(RUNTIME)
-                )
-            )
+            _run(conn, "GRANT USAGE ON SCHEMA public TO {}", runtime)
             for kind, privileges in (
                 ("TABLES", "SELECT, INSERT, UPDATE, DELETE"),
                 ("SEQUENCES", "USAGE, SELECT, UPDATE"),
             ):
                 # Default privileges cover tables that app_migrator creates later.
-                conn.execute(
-                    sql.SQL(
-                        "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT {} ON {} TO {}"
-                    ).format(
-                        sql.Identifier(MIGRATOR),
-                        sql.SQL(privileges),
-                        sql.SQL(kind),
-                        sql.Identifier(RUNTIME),
-                    )
+                priv, obj = sql.SQL(privileges), sql.SQL(kind)
+                _run(
+                    conn,
+                    "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT {} ON {} TO {}",
+                    migrator,
+                    priv,
+                    obj,
+                    runtime,
                 )
-                conn.execute(
-                    sql.SQL("GRANT {} ON ALL {} IN SCHEMA public TO {}").format(
-                        sql.SQL(privileges), sql.SQL(kind), sql.Identifier(RUNTIME)
-                    )
+                _run(
+                    conn,
+                    "GRANT {} ON ALL {} IN SCHEMA public TO {}",
+                    priv,
+                    obj,
+                    runtime,
                 )
 
 
@@ -147,8 +130,7 @@ def main(argv: list[str]) -> None:
     settings = ProvisionSettings()
     url = make_url(settings.DATABASE_URL)
     admin = url.set(username="postgres", password=settings.POSTGRES_PASSWORD)
-    databases = argv or [url.database or "app"]
-    provision(admin, databases)
+    provision(admin, argv or [url.database or "app"])
 
 
 if __name__ == "__main__":

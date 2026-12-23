@@ -16,11 +16,9 @@ from sqlalchemy.exc import ProgrammingError
 
 from tests.conftest import BACKEND_DIR, _migrator_url
 
-HEAD = "fe56fa70289e"
-
-LOCK_PROBE_REVISION = f"""
+LOCK_PROBE_REVISION = """
 revision = "lockprobe"
-down_revision = "{HEAD}"
+down_revision = "{down}"
 branch_labels = None
 depends_on = None
 
@@ -94,8 +92,8 @@ def test_migrations_set_timeouts_offline() -> None:
         capture_output=True,
         text=True,
     ).stdout
-    assert "SET LOCAL lock_timeout = '5s'" in out
-    assert "SET LOCAL statement_timeout = '60s'" in out
+    assert "SET lock_timeout = '5s'" in out
+    assert "SET statement_timeout = '60s'" in out
 
 
 def test_migration_stops_waiting_for_a_lock(
@@ -106,12 +104,23 @@ def test_migration_stops_waiting_for_a_lock(
     versions = tmp_path / "versions"
     shutil.copytree(BACKEND_DIR / "app" / "alembic" / "versions", versions)
     shutil.copy(BACKEND_DIR / "app" / "alembic" / "env.py", tmp_path / "env.py")
-    (versions / "lockprobe_probe.py").write_text(LOCK_PROBE_REVISION)
     ini = tmp_path / "alembic.ini"
     ini.write_text(
         (BACKEND_DIR / "alembic.ini")
         .read_text()
         .replace("script_location = app/alembic", f"script_location = {tmp_path}")
+    )
+    # Ask the copied script directory for its head, in a subprocess so this
+    # coverage run does not import the migration files.
+    heads = subprocess.run(
+        ["alembic", "-c", str(tmp_path / "alembic.ini"), "heads"],
+        cwd=BACKEND_DIR,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    (versions / "lockprobe_probe.py").write_text(
+        LOCK_PROBE_REVISION.format(down=heads[0])
     )
     url = _migrator_url(database).render_as_string(hide_password=False)
     blocker = worker_engine.connect()
