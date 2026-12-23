@@ -1,7 +1,7 @@
 {
   "root": false,
   "files": {
-    "includes": ["!!**/*.md"]
+    "includes": ["!!**/*.md", "!!**/contracts/openapi.json"]
   },
   "extends": ["../../frontend/biome.json"],
   "formatter": {
