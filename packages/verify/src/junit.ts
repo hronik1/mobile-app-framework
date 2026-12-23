@@ -4,7 +4,7 @@ function attr(tag: string, name: string): string | undefined {
 	return new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
 }
 
-function unescape(text: string): string {
+function unescapeXml(text: string): string {
 	return text
 		.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
 		.replaceAll("&quot;", '"')
@@ -23,10 +23,10 @@ export function parseJunit(xml: string): JunitCounts {
 	for (const [, open = "", , body = ""] of cases) {
 		total += 1;
 		const classname = attr(open, "classname");
-		const name = unescape(`${classname ? `${classname}.` : ""}${attr(open, "name") ?? "?"}`);
+		const name = unescapeXml(`${classname ? `${classname}.` : ""}${attr(open, "name") ?? "?"}`);
 		const failure = /<(failure|error)\b([^>]*)>?/.exec(body);
 		if (failure) {
-			const message = unescape(attr(failure[2] ?? "", "message") ?? failure[1] ?? "failed");
+			const message = unescapeXml(attr(failure[2] ?? "", "message") ?? failure[1] ?? "failed");
 			failures.push(`${name}: ${message.split("\n")[0]}`);
 		} else if (/<skipped\b/.test(body)) {
 			skipped += 1;

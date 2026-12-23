@@ -38,10 +38,7 @@ export function formatResult({ layer, outcome, seconds }: LayerResult): string {
 		case "pass":
 			return line(layer, "PASS", `${outcome.passed}/${outcome.total} ${outcome.unit}  ${time}`);
 		case "fail":
-			return [
-				line(layer, "FAIL", `${outcome.passed}/${outcome.total}  ${time}`),
-				...outcome.failures.map((f) => `  ✗ ${f}`),
-			].join("\n");
+			return [line(layer, "FAIL", `${outcome.passed}/${outcome.total}  ${time}`), ...outcome.failures.map((f) => `  ✗ ${f}`)].join("\n");
 		case "skip":
 			return line(layer, "SKIP", outcome.reason);
 		case "setup":
@@ -55,12 +52,7 @@ export function formatResult({ layer, outcome, seconds }: LayerResult): string {
 	}
 }
 
-export function formatSummary(
-	label: string,
-	results: LayerResult[],
-	allowSkip: boolean,
-	sha: string,
-): string {
+export function formatSummary(label: string, results: LayerResult[], allowSkip: boolean, sha: string): string {
 	const code = exitCode(results, allowSkip);
 	const total = results.length;
 	const count = (kind: Outcome["kind"]) => results.filter((r) => r.outcome.kind === kind).length;

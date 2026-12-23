@@ -50,13 +50,9 @@ export function isLayerName(name: string): name is LayerName {
 }
 
 /** Layers that `./verify all` runs: every layer except the eval suite. */
-export const ALL: LayerName[] = Object.keys(LAYERS).filter(
-	(name): name is LayerName => isLayerName(name) && name !== "llm-eval",
-);
+export const ALL: LayerName[] = Object.keys(LAYERS).filter((name): name is LayerName => isLayerName(name) && name !== "llm-eval");
 
-export type Plan =
-	| { kind: "run"; run: (ctx: LayerContext) => Promise<Outcome> }
-	| { kind: "done"; outcome: Outcome };
+export type Plan = { kind: "run"; run: (ctx: LayerContext) => Promise<Outcome> } | { kind: "done"; outcome: Outcome };
 
 /** Decide what a layer does on this box before anything runs. */
 export function plan(name: LayerName, features: Features, availableMb: number): Plan {

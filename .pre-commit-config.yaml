@@ -66,6 +66,20 @@ repos:
         language: unsupported
         files: ^backend/app/.*\.py$|^backend/pyproject\.toml$|^uv\.lock$|^frontend/openapi-ts\.config\.ts$|^scripts/generate-client\.sh$|^frontend/src/client/
 
+      - id: frontend-typecheck
+        name: frontend typecheck
+        entry: bash -c 'cd frontend && bunx tsc --noEmit -p .'
+        language: unsupported
+        files: ^frontend/
+        pass_filenames: false
+
+      - id: verify-biome
+        name: biome check verify runner
+        entry: bunx biome check packages/verify ops/verify
+        language: unsupported
+        files: ^(packages/verify/|ops/verify/|frontend/biome\.json$)
+        pass_filenames: false
+
       - id: verify-runner
         name: verify runner tests and types
         entry: bash -c 'cd packages/verify && bun test src && bunx tsc --noEmit -p .'

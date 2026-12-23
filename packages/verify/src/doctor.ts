@@ -56,16 +56,18 @@ function capabilities(root: string): string[] {
 
 function layerTable(features: Features): string[] {
 	const memory = availableMemoryMb();
-	return Object.keys(LAYERS).filter(isLayerName).map((name) => {
-		const decision = plan(name, features, memory);
-		const status =
-			decision.kind === "run"
-				? "can run"
-				: decision.outcome.kind === "skip" || decision.outcome.kind === "setup"
-					? decision.outcome.reason
-					: decision.outcome.kind;
-		return `layer ${name.padEnd(11)}${status}`;
-	});
+	return Object.keys(LAYERS)
+		.filter(isLayerName)
+		.map((name) => {
+			const decision = plan(name, features, memory);
+			const status =
+				decision.kind === "run"
+					? "can run"
+					: decision.outcome.kind === "skip" || decision.outcome.kind === "setup"
+						? decision.outcome.reason
+						: decision.outcome.kind;
+			return `layer ${name.padEnd(11)}${status}`;
+		});
 }
 
 /** Check the box and print which layers it can run. A missing capability such as KVM is reported, not an error. */

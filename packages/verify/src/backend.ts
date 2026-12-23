@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { Stack } from "./compose";
 import { parseJunit } from "./junit";
-import type { Outcome } from "./result";
 import type { LayerContext } from "./layers";
+import type { Outcome } from "./result";
 
 const COVERAGE_GATE_MISSED = /Required test coverage of \d+% not reached/;
 
@@ -17,15 +17,28 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 		await stack.up(["db", "mailpit"]);
 		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
 		const tests = await stack.compose([
-			"run", "--rm", "--no-deps", "--user", uid,
+			"run",
+			"--rm",
+			"--no-deps",
+			"--user",
+			uid,
 			// The image already holds the app code. Tests are not in the image.
-			"-v", `${ctx.root}/backend/tests:/app/backend/tests:ro`,
-			"-v", `${out}:/out`,
-			"-e", `JUNIT_XML=/out/backend-${stack.project}-junit.xml`,
-			"-e", "COVERAGE_FILE=/tmp/.coverage",
-			"-e", "PYTHONDONTWRITEBYTECODE=1",
-			"-e", "RUFF_NO_CACHE=true",
-			"backend", "bash", "scripts/test.sh", ...ctx.passthrough,
+			"-v",
+			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
+			"-v",
+			`${out}:/out`,
+			"-e",
+			`JUNIT_XML=/out/backend-${stack.project}-junit.xml`,
+			"-e",
+			"COVERAGE_FILE=/tmp/.coverage",
+			"-e",
+			"PYTHONDONTWRITEBYTECODE=1",
+			"-e",
+			"RUFF_NO_CACHE=true",
+			"backend",
+			"bash",
+			"scripts/test.sh",
+			...ctx.passthrough,
 		]);
 		const file = Bun.file(junit);
 		if (!(await file.exists())) {
