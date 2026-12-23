@@ -12,6 +12,10 @@ on:
         required: false
         default: 'false'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
   # dorny/paths-filter lists the PR's files through the API.
@@ -19,7 +23,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # Set job outputs to values from filter step
     outputs:
@@ -130,7 +134,7 @@ jobs:
     if: always()
     needs:
       - test-playwright
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Decide whether the needed jobs succeeded or failed

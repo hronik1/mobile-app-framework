@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SetupError } from "./errors";
-import { run, type Run, stopChildren } from "./proc";
+import { type Run, run, stopChildren } from "./proc";
 import { dockerReachable } from "./system";
 
 const PLACEHOLDER_SECRET = "changethis";
@@ -35,20 +35,11 @@ export class Stack {
 	}
 
 	compose(args: string[]): Promise<Run> {
-		return run(
-			[
-				"docker",
-				"compose",
-				"--env-file",
-				".env.example",
-				"-f",
-				"compose.yml",
-				"-f",
-				"ops/verify/compose.yml",
-				...args,
-			],
-			{ cwd: this.root, env: this.env, log: this.log },
-		);
+		return run(["docker", "compose", "--env-file", ".env.example", "-f", "compose.yml", "-f", "ops/verify/compose.yml", ...args], {
+			cwd: this.root,
+			env: this.env,
+			log: this.log,
+		});
 	}
 
 	async must(args: string[], what: string): Promise<Run> {

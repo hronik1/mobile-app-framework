@@ -2,11 +2,16 @@ name: pre-commit
 
 on:
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:
   pre-commit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
     timeout-minutes: 5
@@ -22,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: 1.3.12
+          bun-version-file: .tool-versions
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
@@ -48,7 +53,7 @@ jobs:
     if: always()
     needs:
       - pre-commit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Dump GitHub context

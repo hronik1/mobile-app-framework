@@ -10,10 +10,7 @@ export async function stopChildren(): Promise<void> {
 }
 
 /** Run a command and capture stdout and stderr together. Never throws on a nonzero exit. */
-export async function run(
-	cmd: string[],
-	opts: { cwd?: string; env?: Record<string, string>; log?: string } = {},
-): Promise<Run> {
+export async function run(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; log?: string } = {}): Promise<Run> {
 	try {
 		const proc = Bun.spawn(cmd, {
 			cwd: opts.cwd,
@@ -22,11 +19,7 @@ export async function run(
 			stderr: "pipe",
 		});
 		children.add(proc);
-		const [stdout, stderr, code] = await Promise.all([
-			new Response(proc.stdout).text(),
-			new Response(proc.stderr).text(),
-			proc.exited,
-		]);
+		const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 		children.delete(proc);
 		const out = stdout + stderr;
 		if (opts.log) await appendLog(opts.log, `$ ${cmd.join(" ")}\n${out}\n`);

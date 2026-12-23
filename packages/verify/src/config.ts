@@ -23,17 +23,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function pick<const C extends readonly string[]>(
-	features: Record<string, unknown>,
-	key: string,
-	choices: C,
-): C[number] {
+function pick<const C extends readonly string[]>(features: Record<string, unknown>, key: string, choices: C): C[number] {
 	const value = features[key];
 	const hit = choices.find((choice) => choice === value);
 	if (hit === undefined) {
-		throw new SetupError(
-			`framework.yml: features.${key} must be one of ${choices.join(", ")}, got ${JSON.stringify(value)}`,
-		);
+		throw new SetupError(`framework.yml: features.${key} must be one of ${choices.join(", ")}, got ${JSON.stringify(value)}`);
 	}
 	return hit;
 }
