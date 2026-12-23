@@ -52,8 +52,8 @@ export async function migrations(ctx: LayerContext): Promise<Outcome> {
 			"-e",
 			"FASTAPI_ENV=development",
 		];
-		const db = await stack.compose([...common, "backend", "python", "scripts/migration_db_checks.py"]);
-		const lint = await stack.compose([...common, "backend", "bash", "scripts/check-migrations.sh"]);
+		const db = await stack.compose([...common, "provision", "python", "scripts/migration_db_checks.py"]);
+		const lint = await stack.compose([...common, "provision", "bash", "scripts/check-migrations.sh"]);
 		if (lint.code === 2) {
 			return { kind: "setup", reason: `squawk or oasdiff missing, see ${ctx.log}` };
 		}
