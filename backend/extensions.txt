@@ -1,0 +1,4 @@
+# Postgres extensions this app needs, one name per line. Lines starting with # are comments.
+# Provisioning creates them as a superuser. Migrations never run CREATE EXTENSION.
+# See docs/rfcs/0001/i-search-and-extensions.md#postgres-extensions
+uuid-ossp

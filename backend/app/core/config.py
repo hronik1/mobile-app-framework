@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
     DATABASE_URL: PostgresDsn
+    # Superuser password and role passwords, used only by provisioning
+    # (app/db/provision.py) and the test setup.
+    POSTGRES_PASSWORD: str | None = None
+    APP_MIGRATOR_PASSWORD: str | None = None
+    APP_RUNTIME_PASSWORD: str | None = None
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

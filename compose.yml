@@ -7,7 +7,10 @@ x-backend-env: &backend-env
   SMTP_USER: ${SMTP_USER:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   EMAILS_FROM_EMAIL: ${EMAILS_FROM_EMAIL}
-  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Variable not set}
+  APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?Variable not set}
+  APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?Variable not set}
+  DATABASE_URL: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:?Variable not set}@db:5432/app
   SENTRY_DSN: ${SENTRY_DSN:-}
 
 services:
@@ -58,7 +61,8 @@ services:
       # Define the port inside of the Docker service to use
       - traefik.http.services.adminer.loadbalancer.server.port=8080
 
-  prestart:
+  # Creates app_migrator, app_runtime, and the declared extensions. Idempotent.
+  provision:
     image: backend:latest
     build:
       context: .
@@ -67,8 +71,19 @@ services:
       db:
         condition: service_healthy
         restart: true
+    command: python -m app.db.provision
+    environment:
+      <<: *backend-env
+
+  prestart:
+    image: backend:latest
+    depends_on:
+      provision:
+        condition: service_completed_successfully
     command: bash scripts/prestart.sh
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql://app_migrator:${APP_MIGRATOR_PASSWORD:?Variable not set}@db:5432/app
 
   backend:
     image: backend:latest
