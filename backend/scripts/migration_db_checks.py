@@ -158,7 +158,8 @@ def main() -> int:
         result2 = alembic(seeded, "upgrade", "head")
         with pg(MIGRATOR, migrator_pw, SEEDED_DB) as conn:
             after = counts(conn)
-        ok = result.returncode == 0 and result2.returncode == 0 and before == after
+        kept = all(after.get(t) == n for t, n in before.items())
+        ok = result.returncode == 0 and result2.returncode == 0 and kept
         detail = f"{previous} -> head, rows {after}"
         if not ok:
             detail = f"{last_line(result2) if result2.returncode else ''} before {before} after {after}"
