@@ -1,0 +1,15 @@
+# Overlay that ./verify adds to compose.yml. It gives each run its own image tag,
+# an ephemeral localhost port for the API, and a local SMTP sink.
+services:
+  prestart:
+    image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
+  backend:
+    image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
+    ports:
+      - "127.0.0.1::8000"
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: "false"
+  mailpit:
+    image: axllent/mailpit

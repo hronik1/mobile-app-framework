@@ -1,0 +1,41 @@
+# ./verify
+
+`./verify` runs one verification layer per argument and prints one summary line per layer. Paste those lines into a PR as proof. The design, the full layer list, and the exit codes are in [RFC 0001 appendix D](../../docs/rfcs/0001/d-verification-and-ci.md).
+
+```console
+$ ./verify doctor
+$ ./verify backend api
+$ ./verify backend -- -x -k login
+```
+
+Arguments after `--` go to the layer. Today only `backend` uses them, and passes them to Pytest. `./verify` rejects `--junitxml` and `--junit-xml` there, because it sets the JUnit output path itself.
+
+## Layers built so far
+
+| Layer | What runs | Needs |
+| --- | --- | --- |
+| `doctor` | Checks the pinned `bun` from `.tool-versions`, a reachable Docker daemon, and Docker Compose 2.20 or newer. Reports architecture, memory, disk, KVM, and macOS, then lists which layers this box can run. | Nothing |
+| `backend` | Builds the backend image, starts Postgres and Mailpit, then runs `backend/scripts/test.sh` in the image: `ruff check`, then Pytest across xdist workers with the 90% coverage gate. | Docker, 2 GB RAM |
+| `api` | Starts the compose stack, including the `prestart` migration service, then runs `bun test ops/verify/api`. The checks drive the generated client against the live API. | Docker, 1 GB RAM |
+
+Every other layer exits 2 with `not built yet (PR <n>)`, where `<n>` is its row in the RFC PR stack. A layer of a feature that `framework.yml` turns off prints `SKIP` and does not change the exit code.
+
+## Isolation
+
+Each run uses its own compose project, `verify-<hash of the worktree path>-<layer>-<random per-run id>`, its own backend image tag, and fresh random secrets in place of every `changethis` value in `.env.example`. It publishes no fixed host ports. It never reads `.env`. A run does not touch your dev stack, a run in another worktree, or a concurrent run in the same worktree. It removes its containers, volumes, and networks when it ends, including when it receives SIGINT or SIGTERM. The overlay is `ops/verify/compose.yml`.
+
+## Output
+
+- `verify-out/<layer>.log` holds the full output of every command a layer ran.
+- `verify-out/<layer>-junit.xml` holds the test report that the summary counts come from.
+- `--json` also writes `verify-out/<layer>.json`.
+
+## Memory
+
+The memory each layer needs is in `packages/verify/src/layers.ts`. A box with less available memory prints `SKIP`, and `./verify` exits 1 unless you pass `--allow-skip`. To remeasure, sample `docker stats --no-stream` every second during a run and add the peaks of the containers whose names start with `verify-`.
+
+## Add a layer
+
+1. Write the layer as a function that returns an `Outcome`, next to `packages/verify/src/backend.ts`.
+2. In `LAYERS` in `packages/verify/src/layers.ts`, change its entry from `planned` to `built`, with its memory need.
+3. Run `cd packages/verify && bun test src`.
