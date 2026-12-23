@@ -1,6 +1,8 @@
 This repository started from the [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) at commit [`f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd`](https://github.com/fastapi/full-stack-fastapi-template/commit/f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd).
 
-# Full Stack FastAPI Template
+# Mobile App Framework
+
+A starter for mobile apps: an Expo client with an on-device LLM, a FastAPI backend, and Postgres, with one scripted check per layer. The design is in [RFC 0001](./docs/rfcs/0001-framework-architecture.md). Today the repo holds the trimmed upstream template: the FastAPI backend and the React web client.
 
 [![Test Docker Compose](../../actions/workflows/test-docker-compose.yml/badge.svg)](../../actions/workflows/test-docker-compose.yml)
 [![Test Backend](../../actions/workflows/test-backend.yml/badge.svg)](../../actions/workflows/test-backend.yml)
@@ -18,16 +20,15 @@ This repository started from the [fastapi/full-stack-fastapi-template](https://g
   - 🤖 An automatically generated frontend client.
   - 🧪 [Playwright](https://playwright.dev) for end-to-end testing.
   - 🦇 Dark mode support.
-- ☁️ [FastAPI Cloud](https://fastapicloud.com) for deployment.
-- 🐋 [Docker Compose](https://www.docker.com) for local services and self-hosted deployment.
-  - 📞 [Traefik](https://traefik.io) as a reverse proxy with automatic HTTPS.
+- 🐋 [Docker Compose](https://www.docker.com) for local services.
+  - 📞 [Traefik](https://traefik.io) as a local reverse proxy.
 - 🔒 Secure password hashing by default.
 - 🔑 JWT (JSON Web Token) authentication.
 - 📫 Email-based password recovery.
 - ✉️ [React Email](https://react.email) for email templates.
 - 📬 [Mailpit](https://mailpit.axllent.org) for local email testing during development.
 - ✅ Tests with [Pytest](https://pytest.org).
-- 🏭 CI (continuous integration) and CD (continuous deployment) based on GitHub Actions.
+- 🏭 CI (continuous integration) based on GitHub Actions.
 
 ### Dashboard Login
 
@@ -57,10 +58,6 @@ This repository started from the [fastapi/full-stack-fastapi-template](https://g
 
 ![API docs](img/docs.png)
 
-## How to Use It
-
-Click the **Use this template** button at the top of this page to create a new repository.
-
 ## Backend Development
 
 Backend docs: [backend/README.md](./backend/README.md).
@@ -69,22 +66,12 @@ Backend docs: [backend/README.md](./backend/README.md).
 
 Frontend docs: [frontend/README.md](./frontend/README.md).
 
-## Deployment
-
-FastAPI Cloud deployment: [deployment.md](./deployment.md).
-
-Self-hosted deployment with Docker Compose: [deployment-docker-compose.md](./deployment-docker-compose.md).
-
 ## Development
 
 General development docs: [development.md](./development.md).
 
 This includes the local FastAPI and Vite workflow, Docker Compose services, `.env` configuration, and more.
 
-## Release Notes
-
-Check the file [release-notes.md](./release-notes.md).
-
 ## License
 
-The Full Stack FastAPI Template is licensed under the terms of the MIT license.
+The Full Stack FastAPI Template is licensed under the terms of the MIT license. See [LICENSE](./LICENSE). Its release history is in the [upstream repository](https://github.com/fastapi/full-stack-fastapi-template/blob/master/release-notes.md).
