@@ -43,6 +43,21 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Variable not set}
       - POSTGRES_DB=app
 
+
+  # Outbox worker: same image as the backend, no inbound ports.
+  worker:
+    image: backend:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+      prestart:
+        condition: service_completed_successfully
+    command: python -m app.worker
+    environment: *backend-env
+    stop_grace_period: 60s
+
   adminer:
     image: adminer
     depends_on:

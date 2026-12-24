@@ -3,6 +3,8 @@
 services:
   provision:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
+  worker:
+    image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   prestart:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   backend:
