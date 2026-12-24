@@ -7,6 +7,7 @@ import { type Features, loadFeatures, parseFeatures } from "./config";
 import { SetupError } from "./errors";
 import { parseJunit } from "./junit";
 import { plan } from "./layers";
+import { parseChecks } from "./migrations";
 import { exitCode, formatSummary, type LayerResult, type Outcome } from "./result";
 
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -59,10 +60,13 @@ describe("exit codes", () => {
 });
 
 describe("plan", () => {
+	test("migrations is built", () => {
+		expect(plan("migrations", FEATURES, PLENTY_MB).kind).toBe("run");
+	});
 	test("a layer that is not built yet is a setup error that names its PR", () => {
-		expect(plan("migrations", FEATURES, PLENTY_MB)).toEqual({
+		expect(plan("async", FEATURES, PLENTY_MB)).toEqual({
 			kind: "done",
-			outcome: { kind: "setup", reason: "not built yet (PR 3)" },
+			outcome: { kind: "setup", reason: "not built yet (PR 5)" },
 		});
 	});
 	test("a disabled feature skips its layer without making it required", () => {
@@ -167,5 +171,16 @@ describe("regressions from review", () => {
 	test("a multi-layer summary keeps a space before the status", () => {
 		const summary = formatSummary("backend api", [result(pass), result(pass)], false, "abc1234");
 		expect(summary).toContain("verify backend api PASS");
+	});
+});
+
+describe("parseChecks", () => {
+	test("reads ok and FAIL lines and keeps the detail of a failure", () => {
+		const output = ["ok   upgrade from empty", "FAIL squawk", "     warning: require-concurrent-index-creation", "ok   oasdiff"].join("\n");
+		expect(parseChecks(output)).toEqual([
+			{ name: "upgrade from empty", ok: true, detail: "" },
+			{ name: "squawk", ok: false, detail: "warning: require-concurrent-index-creation" },
+			{ name: "oasdiff", ok: true, detail: "" },
+		]);
 	});
 });

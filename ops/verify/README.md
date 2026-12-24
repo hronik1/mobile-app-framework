@@ -4,7 +4,7 @@
 
 ```console
 $ ./verify doctor
-$ ./verify backend api
+$ ./verify backend migrations api
 $ ./verify backend -- -x -k login
 ```
 
@@ -16,6 +16,7 @@ Arguments after `--` go to the layer. Today only `backend` uses them, and passes
 | --- | --- | --- |
 | `doctor` | Checks the pinned `bun` from `.tool-versions`, a reachable Docker daemon, and Docker Compose 2.20 or newer. Reports architecture, memory, disk, KVM, and macOS, then lists which layers this box can run. | Nothing |
 | `backend` | Builds the backend image, starts Postgres and Mailpit, then runs `backend/scripts/test.sh` in the image: `ruff check`, then Pytest across xdist workers with the 90% coverage gate. | Docker, 2 GB RAM |
+| `migrations` | Starts Postgres, runs the `provision` service, then runs `backend/scripts/migration_db_checks.py` and `backend/scripts/check-migrations.sh` in the backend image: upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, `app_runtime` cannot `CREATE TABLE`, contract-marker and extension lints, squawk, and `oasdiff breaking` against `ops/verify/contracts/openapi.json`. Downloads pinned squawk and oasdiff into `verify-out/tools/` and checks their sha256. | Docker, 1 GB RAM, network for the first tool download |
 | `api` | Starts the compose stack, including the `prestart` migration service, then runs `bun test ops/verify/api`. The checks drive the generated client against the live API. | Docker, 1 GB RAM |
 
 Every other layer exits 2 with `not built yet (PR <n>)`, where `<n>` is its row in the RFC PR stack. A layer of a feature that `framework.yml` turns off prints `SKIP` and does not change the exit code.

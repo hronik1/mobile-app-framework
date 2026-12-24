@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { backend } from "./backend";
 import type { Features } from "./config";
+import { migrations } from "./migrations";
 import type { Outcome } from "./result";
 
 export type LayerContext = { root: string; log: string; passthrough: string[] };
@@ -22,11 +23,12 @@ const webOn: Gate = { feature: "web", enabled: (f) => f.web };
 // 8 xdist workers, so it grows with cores. api: 0.6 GB. See ops/verify/README.md.
 const BACKEND_MEMORY_MB = 2048;
 const API_MEMORY_MB = 1024;
+const MIGRATIONS_MEMORY_MB = 1024;
 
 /** Every layer in the order `./verify all` runs them. PR numbers are rows of the RFC 0001 PR stack. */
 export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },
-	migrations: { status: "planned", pr: 3 },
+	migrations: { status: "built", minMemoryMb: MIGRATIONS_MEMORY_MB, run: migrations },
 	api: { status: "built", minMemoryMb: API_MEMORY_MB, run: api },
 	async: { status: "planned", pr: 5, gate: asyncOn },
 	push: { status: "planned", pr: 25, gate: pushOn },
