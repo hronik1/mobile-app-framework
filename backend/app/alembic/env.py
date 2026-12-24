@@ -22,7 +22,7 @@ fileConfig(config.config_file_name)
 # target_metadata = None
 
 import app.resources  # noqa: F401
-from sqlmodel import SQLModel
+from sqlmodel import SQLModel  # noqa
 from app.core.config import settings # noqa
 
 target_metadata = SQLModel.metadata
