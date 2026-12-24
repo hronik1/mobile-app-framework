@@ -1,11 +1,9 @@
-"""Static checks on Alembic migrations: contract markers and extensions.
-
-Run from `backend/`: `python scripts/migration_lint.py`. Exit 1 on a finding.
-See docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource and
-docs/rfcs/0001/i-search-and-extensions.md#postgres-extensions.
+"""Static checks on Alembic migrations: contract markers and extensions. Exit 1 on a finding.
+See docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource
 """
 
 import ast
+import os
 import re
 import sys
 from pathlib import Path
@@ -14,9 +12,18 @@ BACKEND = Path(__file__).resolve().parent.parent
 VERSIONS = BACKEND / "app" / "alembic" / "versions"
 EXTENSIONS_FILE = BACKEND / "extensions.txt"
 
-# The last migration written before these rules existed. It and its ancestors
-# are the template history and are not checked.
-BASELINE = "fe56fa70289e"
+ALEMBIC_INI = BACKEND / "alembic.ini"
+
+
+def lint_baseline() -> str:
+    env = os.environ.get("MIGRATION_LINT_BASELINE")
+    if env is not None:
+        return env.strip()
+    text = ALEMBIC_INI.read_text() if ALEMBIC_INI.exists() else ""
+    match = re.search(r"^lint_baseline\s*=\s*(.*)$", text, re.MULTILINE)
+    return match.group(1).strip() if match else ""
+
+
 CONTRACT_MARKER = re.compile(r"^#\s*phase:\s*contract\s*$", re.MULTILINE)
 
 # Operations that drop data or rewrite a column. Expand and contract allows
@@ -83,10 +90,11 @@ def load(versions: Path = VERSIONS) -> dict[str, Migration]:
     return {m.revision: m for m in migrations}
 
 
-def after_baseline(
-    migrations: dict[str, Migration], baseline: str = BASELINE
-) -> list[Migration]:
-    """Migrations that are not the baseline and not ancestors of it."""
+def after_baseline(migrations: dict[str, Migration], baseline: str) -> list[Migration]:
+    if not baseline:
+        return [m for _, m in sorted(migrations.items())]
+    if baseline not in migrations:
+        raise ValueError(f"lint_baseline {baseline!r} is not in {VERSIONS.name}/")
     old: set[str] = set()
     stack = [baseline]
     while stack:
@@ -163,7 +171,11 @@ def declared_extensions(path: Path = EXTENSIONS_FILE) -> list[str]:
 
 
 def main() -> int:
-    checked = after_baseline(load())
+    try:
+        checked = after_baseline(load(), lint_baseline())
+    except ValueError as err:
+        sys.stdout.write(f"migration lint: {err}\n")
+        return 1
     findings = contract_marker_findings(checked) + extension_findings(checked)
     # Every declared extension name is a plain identifier.
     for name in declared_extensions():

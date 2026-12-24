@@ -6,7 +6,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 root=$(cd .. && pwd)
-baseline=$(sed -n 's/^BASELINE = "\(.*\)"/\1/p' scripts/migration_lint.py)
+baseline=$(python -c "import sys; sys.path.insert(0, 'scripts'); import migration_lint; print(migration_lint.lint_baseline())")
 snapshot="$root/ops/verify/contracts/openapi.json"
 squawk_version=2.76.0
 oasdiff_version=1.46.0
@@ -25,7 +25,8 @@ python scripts/migration_lint.py || status=1
 echo "== squawk on migrations after $baseline"
 need squawk "$squawk_version"
 sql=$(mktemp)
-if alembic upgrade "$baseline:head" --sql >"$sql" 2>/dev/null; then
+range="${baseline:+$baseline:}head"
+if alembic upgrade "$range" --sql >"$sql" 2>/dev/null; then
 	squawk --pg-version=18.0 --reporter=gcc "$sql" || status=1
 else
 	echo "alembic upgrade $baseline:head --sql failed" >&2
