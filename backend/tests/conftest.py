@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import sql
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlmodel import Session
@@ -68,19 +69,27 @@ def _migrator_url(database: str) -> URL:
 def _recreate_database(name: str, template: str | None = None) -> None:
     admin = create_engine(_admin_url("postgres"), isolation_level="AUTOCOMMIT")
     # A clone keeps the template's owner, app_migrator.
-    source = f'"{template}"' if template else "template0"
+    # Identifiers are quoted by psycopg.sql, never by string formatting.
+    source = sql.Identifier(template) if template else sql.SQL("template0")
+    drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+        sql.Identifier(name)
+    )
+    create = sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE {}").format(
+        sql.Identifier(name), sql.Identifier(MIGRATOR), source
+    )
     with admin.connect() as conn:
-        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        conn.execute(
-            text(f'CREATE DATABASE "{name}" OWNER "{MIGRATOR}" TEMPLATE {source}')
-        )
+        conn.exec_driver_sql(drop.as_string(None))
+        conn.exec_driver_sql(create.as_string(None))
     admin.dispose()
 
 
 def _drop_database(name: str) -> None:
     admin = create_engine(_admin_url("postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as conn:
-        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+            sql.Identifier(name)
+        )
+        conn.exec_driver_sql(drop.as_string(None))
     admin.dispose()
 
 
@@ -131,9 +140,12 @@ def _truncate(database: str) -> None:
                 "AND tablename <> 'alembic_version'"
             )
         ).scalars()
-        names = ", ".join(f'"{table}"' for table in tables)
+        names = list(tables)
         if names:
-            conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+            truncate = sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
+                sql.SQL(", ").join(map(sql.Identifier, names))
+            )
+            conn.exec_driver_sql(truncate.as_string(None))
     _seed(engine)
     engine.dispose()
 
