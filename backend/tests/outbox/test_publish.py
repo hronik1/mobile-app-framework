@@ -1,4 +1,3 @@
-from collections.abc import Generator
 from datetime import timedelta
 
 import pytest
@@ -9,12 +8,6 @@ from app.outbox import Event, event_type, publish
 from app.outbox.models import OutboxEvent, utcnow
 from app.resources.item.models import Item
 from app.resources.user.models import User
-
-
-@pytest.fixture
-def committed_db(worker_engine: Engine) -> Generator[Session]:
-    with Session(worker_engine) as session:
-        yield session
 
 
 def outbox_rows(engine: Engine) -> list[OutboxEvent]:
@@ -30,14 +23,14 @@ def an_owner(session: Session) -> User:
 
 @pytest.mark.commits
 def test_event_commits_with_the_domain_write(
-    committed_db: Session, worker_engine: Engine
+    db: Session, worker_engine: Engine
 ) -> None:
-    item = Item(title="with event", owner_id=an_owner(committed_db).id)
-    committed_db.add(item)
+    item = Item(title="with event", owner_id=an_owner(db).id)
+    db.add(item)
     event_id = publish(
-        committed_db, Event(type="item.created", payload={"item_id": str(item.id)})
+        db, Event(type="item.created", payload={"item_id": str(item.id)})
     )
-    committed_db.commit()
+    db.commit()
 
     rows = outbox_rows(worker_engine)
     assert [row.id for row in rows] == [event_id]
@@ -48,13 +41,13 @@ def test_event_commits_with_the_domain_write(
 
 @pytest.mark.commits
 def test_rollback_leaves_no_event_and_no_domain_write(
-    committed_db: Session, worker_engine: Engine
+    db: Session, worker_engine: Engine
 ) -> None:
-    item = Item(title="rolled back", owner_id=an_owner(committed_db).id)
-    committed_db.add(item)
-    publish(committed_db, Event(type="item.created", payload={}))
-    committed_db.flush()
-    committed_db.rollback()
+    item = Item(title="rolled back", owner_id=an_owner(db).id)
+    db.add(item)
+    publish(db, Event(type="item.created", payload={}))
+    db.flush()
+    db.rollback()
 
     assert outbox_rows(worker_engine) == []
     with Session(worker_engine) as session:
