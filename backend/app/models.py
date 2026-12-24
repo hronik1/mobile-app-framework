@@ -1,114 +1,25 @@
-import uuid
-from datetime import UTC, datetime
-from importlib import import_module
-from typing import TYPE_CHECKING
+"""Compatibility imports for code not yet moved to `app.resources`.
 
-from pydantic import EmailStr
-from sqlmodel import Field, Relationship, SQLModel
+Removed once every caller imports from the resource packages.
+"""
 
-if TYPE_CHECKING:
-    from app.resources.item.models import Item
-
-
-def get_datetime_utc() -> datetime:
-    return datetime.now(UTC)
-
-
-# Shared properties
-class UserBase(SQLModel):
-    email: EmailStr = Field(unique=True, index=True, max_length=255)
-    is_active: bool = True
-    is_superuser: bool = False
-    full_name: str | None = Field(default=None, max_length=255)
-
-
-# Properties to receive via API on creation
-class UserCreate(UserBase):
-    password: str = Field(min_length=8, max_length=128)
-
-
-class UserRegister(SQLModel):
-    email: EmailStr = Field(max_length=255)
-    password: str = Field(min_length=8, max_length=128)
-    full_name: str | None = Field(default=None, max_length=255)
-
-
-# Properties to receive via API on update, all are optional
-class UserUpdate(SQLModel):
-    email: EmailStr | None = Field(default=None, max_length=255)
-    is_active: bool | None = None
-    is_superuser: bool | None = None
-    full_name: str | None = Field(default=None, max_length=255)
-    password: str | None = Field(default=None, min_length=8, max_length=128)
-
-
-class UserUpdateMe(SQLModel):
-    full_name: str | None = Field(default=None, max_length=255)
-    email: EmailStr | None = Field(default=None, max_length=255)
-
-
-class UpdatePassword(SQLModel):
-    current_password: str = Field(min_length=8, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-# Database model, database table inferred from class name
-class User(UserBase, table=True):
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    hashed_password: str
-    created_at: datetime | None = Field(default_factory=get_datetime_utc)
-    items: list[Item] = Relationship(back_populates="owner", cascade_delete=True)
-
-
-# Properties to return via API, id is always required
-class UserPublic(UserBase):
-    id: uuid.UUID
-    created_at: datetime | None = None
-
-
-class UsersPublic(SQLModel):
-    data: list[UserPublic]
-    count: int
-
-
-# Generic message
-class Message(SQLModel):
-    message: str
-
-
-# JSON payload containing access token
-class Token(SQLModel):
-    access_token: str
-    token_type: str = "bearer"
-
-
-# Contents of JWT token
-class TokenPayload(SQLModel):
-    sub: str | None = None
-
-
-class NewPassword(SQLModel):
-    token: str
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-# Import Item after User is defined, so the relationship resolves.
-import_module("app.resources.item.models")
-
-_ITEM_REEXPORTS = {
-    "Item": "app.resources.item.models",
-    "ItemCreate": "app.resources.item.schemas",
-    "ItemUpdate": "app.resources.item.schemas",
-}
-
-
-def __getattr__(name: str) -> object:
-    """Resolve the Item re-exports on first use.
-
-    Importing app.resources.item.models first runs this module while that
-    module is still loading, so the names cannot be bound eagerly here.
-    """
-    module = _ITEM_REEXPORTS.get(name)
-    if module is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    return getattr(import_module(module), name)
+from app.resources.item.models import Item as Item
+from app.resources.item.schemas import ItemBase as ItemBase
+from app.resources.item.schemas import ItemCreate as ItemCreate
+from app.resources.item.schemas import ItemPublic as ItemPublic
+from app.resources.item.schemas import ItemsPublic as ItemsPublic
+from app.resources.item.schemas import ItemUpdate as ItemUpdate
+from app.resources.user.models import User as User
+from app.resources.user.models import get_datetime_utc as get_datetime_utc
+from app.resources.user.schemas import UpdatePassword as UpdatePassword
+from app.resources.user.schemas import UserBase as UserBase
+from app.resources.user.schemas import UserCreate as UserCreate
+from app.resources.user.schemas import UserPublic as UserPublic
+from app.resources.user.schemas import UserRegister as UserRegister
+from app.resources.user.schemas import UsersPublic as UsersPublic
+from app.resources.user.schemas import UserUpdate as UserUpdate
+from app.resources.user.schemas import UserUpdateMe as UserUpdateMe
+from app.schemas import Message as Message
+from app.schemas import NewPassword as NewPassword
+from app.schemas import Token as Token
+from app.schemas import TokenPayload as TokenPayload
