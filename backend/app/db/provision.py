@@ -23,6 +23,7 @@ RUNTIME = "app_runtime"
 class ProvisionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
     DATABASE_URL: str = ""
+    POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = ""
     APP_MIGRATOR_PASSWORD: str | None = None
     APP_RUNTIME_PASSWORD: str | None = None
@@ -129,7 +130,9 @@ def provision(
 def main(argv: list[str]) -> None:
     settings = ProvisionSettings()
     url = make_url(settings.DATABASE_URL)
-    admin = url.set(username="postgres", password=settings.POSTGRES_PASSWORD)
+    admin = url.set(
+        username=settings.POSTGRES_USER, password=settings.POSTGRES_PASSWORD
+    )
     provision(admin, argv or [url.database or "app"])
 
 

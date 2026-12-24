@@ -47,8 +47,9 @@ if _test_db_env.exists():
 def _admin_url(database: str) -> URL:
     """Superuser URL. Creating databases and roles needs the superuser."""
     url = make_url(str(settings.DATABASE_URL))
-    password = require("POSTGRES_PASSWORD", ProvisionSettings().POSTGRES_PASSWORD)
-    return url.set(username="postgres", password=password, database=database)
+    admin = ProvisionSettings()
+    password = require("POSTGRES_PASSWORD", admin.POSTGRES_PASSWORD)
+    return url.set(username=admin.POSTGRES_USER, password=password, database=database)
 
 
 def _runtime_url(database: str) -> URL:
