@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { asyncLayer } from "./async";
 import { backend } from "./backend";
 import type { Features } from "./config";
 import { migrations } from "./migrations";
@@ -30,7 +31,7 @@ export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },
 	migrations: { status: "built", minMemoryMb: MIGRATIONS_MEMORY_MB, run: migrations },
 	api: { status: "built", minMemoryMb: API_MEMORY_MB, run: api },
-	async: { status: "planned", pr: 5, gate: asyncOn },
+	async: { status: "built", gate: asyncOn, minMemoryMb: BACKEND_MEMORY_MB, run: asyncLayer },
 	push: { status: "planned", pr: 25, gate: pushOn },
 	realtime: { status: "planned", pr: 26, gate: realtimeOn },
 	search: { status: "planned", pr: 33, gate: searchOn },

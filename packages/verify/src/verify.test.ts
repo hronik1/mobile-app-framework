@@ -60,13 +60,14 @@ describe("exit codes", () => {
 });
 
 describe("plan", () => {
-	test("migrations is built", () => {
+	test("migrations and async are built", () => {
 		expect(plan("migrations", FEATURES, PLENTY_MB).kind).toBe("run");
+		expect(plan("async", FEATURES, PLENTY_MB).kind).toBe("run");
 	});
 	test("a layer that is not built yet is a setup error that names its PR", () => {
-		expect(plan("async", FEATURES, PLENTY_MB)).toEqual({
+		expect(plan("push", FEATURES, PLENTY_MB)).toEqual({
 			kind: "done",
-			outcome: { kind: "setup", reason: "not built yet (PR 5)" },
+			outcome: { kind: "setup", reason: "not built yet (PR 25)" },
 		});
 	});
 	test("a disabled feature skips its layer without making it required", () => {
