@@ -22,6 +22,8 @@ CATCHES = [
     ("endpoint", "a.py", 'url = base.set(database="app_migrate")\n'),
     ("endpoint", "a.py", 'API = "http://localhost:8000"\n'),
     ("endpoint", "a.ts", 'const bucket = "s3://app-uploads";\n'),
+    ("endpoint", "a.ts", 'const api = "https://api.example.com/v1";\n'),
+    ("endpoint", "a.ts", 'const loc = "s3://app-uploads";\n'),
     ("endpoint", "a.sh", "PGHOSTPORT=db.internal:5432\n"),
     ("endpoint", "a.ts", 'connect("db.internal:5432");\n'),
     ("revision", "a.py", 'BASELINE = "fe56fa70289e"\n'),
@@ -41,6 +43,7 @@ ALLOWS = [
     ("a.sh", "# curl http://localhost:8000\n"),
     ("a.ts", 'const sha256 = "' + "ab12" * 16 + '";\n'),
     ("a.py", 'name = "deadbeefcafe"\n'),
+    ("a.ts", 'url: "https://github.com/org/tool/releases/download/v1.0.0/tool";\n'),
     (
         "a.py",
         (

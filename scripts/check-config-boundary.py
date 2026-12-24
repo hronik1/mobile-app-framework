@@ -4,10 +4,8 @@
 Scans backend/app, backend/scripts, packages/verify/src, and ops/verify, skipping
 config and declarative files (settings modules, alembic.ini, compose, .env*,
 framework.yml, migrations), tests, and linguist-generated=true files. Categories:
-credential (secret literal or URL credentials), identity (literal user name in a
-URL or connection builder), endpoint (literal URL host, host:port, database or
-bucket name), revision (12-hex Alembic revision or 40-hex commit). Values from
-settings, env, arguments, or discovery are fine. Exit 1 on any finding.
+credential, identity, endpoint (literal URL, host:port, database or bucket name),
+revision (12-hex Alembic revision or 40-hex commit). Exit 1 on any finding.
 """
 
 import ast
@@ -45,7 +43,7 @@ URL_CREDENTIALS = re.compile(
 )
 URL_IDENTITY = re.compile(r"""\b[a-z][a-z0-9+.-]*://[^\s/:@$'"]+@""", re.IGNORECASE)
 URL_HOST = re.compile(
-    r"""\b(?:https?|wss?|postgres(?:ql)?(?:\+\w+)?|rediss?|amqps?|mongodb(?:\+srv)?|s3|gs)"://([^\s/'"\x60]*)""",
+    r"""\b(?:https?|wss?|postgres(?:ql)?(?:\+\w+)?|rediss?|amqps?|mongodb(?:\+srv)?|s3|gs)://([^\s/'"\x60]*)""",
     re.IGNORECASE,
 )
 HOST_PORT = re.compile(
@@ -53,6 +51,8 @@ HOST_PORT = re.compile(
     r"|[a-z0-9-]+(?:\.[a-z0-9-]+)+):\d{2,5}(?:$|[/\s])",
     re.IGNORECASE,
 )
+# GitHub release assets pinned by version and sha256 are dependency pins, not endpoints.
+PINNED_RELEASE = re.compile(r"(?i)https://github\.com/[^/]+/[^/]+/releases/download/")
 REVISION = re.compile(r"^(?:[0-9a-f]{12}|[0-9a-f]{40})$")
 
 Finding = tuple[int, str, str]
@@ -66,7 +66,8 @@ def literal_findings(line: int, value: str) -> list[Finding]:
         out.append((line, "identity", "URL with a literal user name"))
     for match in URL_HOST.finditer(value):
         host = match.group(1)
-        if host and not host.startswith(("$", "{")) and "${" not in host:
+        pinned = PINNED_RELEASE.match(value, match.start())
+        if host and not pinned and not host.startswith(("$", "{")) and "${" not in host:
             out.append((line, "endpoint", f"literal URL {match.group(0)}"))
     if HOST_PORT.search(value):
         out.append((line, "endpoint", "literal host:port"))
