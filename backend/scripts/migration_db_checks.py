@@ -177,7 +177,7 @@ def main() -> int:
         try:
             conn.execute("CREATE TABLE runtime_ddl_probe (id int)")
             report("app_runtime cannot CREATE TABLE", False, "CREATE TABLE succeeded")
-        except Exception as error:  # psycopg.errors.InsufficientPrivilege
+        except Exception as error:
             denied = "permission denied" in str(error)
             report(
                 "app_runtime cannot CREATE TABLE",

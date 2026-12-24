@@ -1,5 +1,4 @@
 // Points the web client that scripts/generate-client.sh writes at the stack under test.
-// The mobile client (PR 11) joins it here, so both clients run the same checks.
 import { client } from "../../../frontend/src/client/client.gen";
 import { LoginService, UsersService } from "../../../frontend/src/client/sdk.gen";
 
