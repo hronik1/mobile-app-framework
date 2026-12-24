@@ -93,9 +93,22 @@ class NewPassword(SQLModel):
 
 
 # Import Item after User is defined, so the relationship resolves.
-_item_models = import_module("app.resources.item.models")
-_item_schemas = import_module("app.resources.item.schemas")
-if not TYPE_CHECKING:
-    Item = _item_models.Item
-    ItemCreate = _item_schemas.ItemCreate
-    ItemUpdate = _item_schemas.ItemUpdate
+import_module("app.resources.item.models")
+
+_ITEM_REEXPORTS = {
+    "Item": "app.resources.item.models",
+    "ItemCreate": "app.resources.item.schemas",
+    "ItemUpdate": "app.resources.item.schemas",
+}
+
+
+def __getattr__(name: str) -> object:
+    """Resolve the Item re-exports on first use.
+
+    Importing app.resources.item.models first runs this module while that
+    module is still loading, so the names cannot be bound eagerly here.
+    """
+    module = _ITEM_REEXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(module), name)
