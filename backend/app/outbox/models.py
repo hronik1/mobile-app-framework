@@ -1,10 +1,14 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, DateTime, Index, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 def _now() -> Any:
@@ -38,7 +42,10 @@ class OutboxEvent(SQLModel, table=True):
         sa_column=Column(BigInteger, nullable=False, server_default="0"),
     )
     available_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=_now())
+        default_factory=utcnow,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=_now()
+        ),
     )
     locked_until: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
@@ -47,7 +54,10 @@ class OutboxEvent(SQLModel, table=True):
     last_error: str | None = None
     traceparent: str | None = None
     created_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=_now())
+        default_factory=utcnow,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=_now()
+        ),
     )
 
 
@@ -60,7 +70,10 @@ class OutboxDeadLetter(SQLModel, table=True):
     attempts: int = Field(sa_column=Column(BigInteger, nullable=False))
     last_error: str
     failed_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=_now())
+        default_factory=utcnow,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=_now()
+        ),
     )
 
 
@@ -70,5 +83,8 @@ class ProcessedEvent(SQLModel, table=True):
     event_id: uuid.UUID = Field(primary_key=True)
     handler: str = Field(primary_key=True)
     processed_at: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), nullable=False, server_default=_now())
+        default_factory=utcnow,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=_now()
+        ),
     )
