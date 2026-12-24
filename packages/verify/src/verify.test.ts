@@ -9,6 +9,7 @@ import { parseJunit } from "./junit";
 import { plan } from "./layers";
 import { parseChecks } from "./migrations";
 import { exitCode, formatSummary, type LayerResult, type Outcome } from "./result";
+import { checkWorkersAfter, checkWorkersBefore, parseWorkerInspect } from "./workers";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FEATURES: Features = {
@@ -60,13 +61,14 @@ describe("exit codes", () => {
 });
 
 describe("plan", () => {
-	test("migrations is built", () => {
+	test("migrations and async are built", () => {
 		expect(plan("migrations", FEATURES, PLENTY_MB).kind).toBe("run");
+		expect(plan("async", FEATURES, PLENTY_MB).kind).toBe("run");
 	});
 	test("a layer that is not built yet is a setup error that names its PR", () => {
-		expect(plan("async", FEATURES, PLENTY_MB)).toEqual({
+		expect(plan("push", FEATURES, PLENTY_MB)).toEqual({
 			kind: "done",
-			outcome: { kind: "setup", reason: "not built yet (PR 5)" },
+			outcome: { kind: "setup", reason: "not built yet (PR 25)" },
 		});
 	});
 	test("a disabled feature skips its layer without making it required", () => {
@@ -182,5 +184,49 @@ describe("parseChecks", () => {
 			{ name: "squawk", ok: false, detail: "warning: require-concurrent-index-creation" },
 			{ name: "oasdiff", ok: true, detail: "" },
 		]);
+	});
+});
+
+describe("compose worker health", () => {
+	const a = "a".repeat(64);
+	const b = "b".repeat(64);
+	const c = "c".repeat(64);
+	const t0 = "2026-12-24T08:00:00.000000000Z";
+	const line = (id: string, running = "true", restarts = 0, startedAt = t0) => `${id} ${running} ${restarts} ${startedAt}`;
+	const before = parseWorkerInspect(`${line(a)}\n${line(b)}\n`);
+
+	test("parses docker inspect lines", () => {
+		expect(before).toEqual([
+			{ id: a, running: true, restarts: 0, startedAt: t0 },
+			{ id: b, running: true, restarts: 0, startedAt: t0 },
+		]);
+	});
+	test("healthy replicas pass before and after pytest", () => {
+		expect(checkWorkersBefore(before)).toEqual([]);
+		expect(checkWorkersAfter(before, before)).toEqual([]);
+	});
+	test("catches a missing replica", () => {
+		const one = parseWorkerInspect(line(a));
+		expect(checkWorkersBefore(one).join("\n")).toContain("expected 2 containers, found 1");
+		expect(checkWorkersAfter(before, one).join("\n")).toContain(`${b.slice(0, 12)}: gone or replaced`);
+	});
+	test("catches a stopped replica", () => {
+		const stopped = parseWorkerInspect(`${line(a)}\n${line(b, "false")}\n`);
+		expect(checkWorkersAfter(before, stopped).join("\n")).toContain(`${b.slice(0, 12)} after pytest: not running`);
+	});
+	test("catches a restarted replica", () => {
+		const restarted = parseWorkerInspect(`${line(a)}\n${line(b, "true", 1)}\n`);
+		expect(checkWorkersAfter(before, restarted).join("\n")).toContain("RestartCount 1, expected 0");
+		expect(checkWorkersBefore(restarted).join("\n")).toContain("RestartCount 1, expected 0");
+	});
+	test("catches a changed StartedAt", () => {
+		const later = parseWorkerInspect(`${line(a)}\n${line(b, "true", 0, "2026-12-24T08:05:00.000000000Z")}\n`);
+		expect(checkWorkersAfter(before, later).join("\n")).toContain("StartedAt changed");
+	});
+	test("catches a replaced container id", () => {
+		const replaced = parseWorkerInspect(`${line(a)}\n${line(c)}\n`);
+		const found = checkWorkersAfter(before, replaced).join("\n");
+		expect(found).toContain(`${b.slice(0, 12)}: gone or replaced`);
+		expect(found).toContain(`${c.slice(0, 12)}: new container appeared`);
 	});
 });
