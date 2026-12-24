@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
 import app.resources  # noqa: F401
+from app.outbox import models as outbox_models  # noqa: F401
 from app.core.config import settings
 from app.db.provision import MIGRATOR, ProvisionSettings, role_url
 
