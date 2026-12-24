@@ -72,6 +72,10 @@ services:
     environment:
       FASTAPI_ENV: "development"
 
+  worker:
+    environment:
+      FASTAPI_ENV: "development"
+
   mailpit:
     image: axllent/mailpit
     ports:

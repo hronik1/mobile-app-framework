@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
+    WORKER_QUEUES: str = "default"
+    WORKER_CONCURRENCY: int = 8
+    WORKER_POLL_INTERVAL: float = 1.0
+
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
             message = (

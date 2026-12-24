@@ -1,12 +1,15 @@
+import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
+from typing import TypedDict, Unpack
 
 from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, select
 
 from app.outbox.models import OutboxDeadLetter, OutboxEvent, ProcessedEvent
+from app.outbox.worker import Worker, WorkerConfig
 from app.resources.item.models import Item
 from app.resources.user.models import User
 
@@ -84,3 +87,34 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 15.0) -> bool:
             return True
         time.sleep(0.05)
     return predicate()
+
+
+class _Overrides(TypedDict, total=False):
+    queues: Sequence[str]
+    concurrency: int
+    poll_interval: float
+    lease: timedelta
+    maintenance_interval: float
+    retention_interval: float
+
+
+class RunningWorker:
+    """A Worker running in a thread, stopped on exit."""
+
+    def __init__(self, engine: Engine, **config: Unpack[_Overrides]) -> None:
+        settings: _Overrides = {
+            "poll_interval": 0.05,
+            "maintenance_interval": 0.2,
+            **config,
+        }
+        self.worker = Worker(engine, WorkerConfig(**settings))
+        self.thread = threading.Thread(target=self.worker.run, daemon=True)
+
+    def __enter__(self) -> Worker:
+        self.thread.start()
+        return self.worker
+
+    def __exit__(self, *exc: object) -> None:
+        self.worker.stop()
+        self.thread.join(timeout=30)
+        assert not self.thread.is_alive(), "worker did not stop"
