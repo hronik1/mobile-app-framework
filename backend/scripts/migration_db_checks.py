@@ -1,5 +1,3 @@
-"""Database checks for `./verify migrations`. Prints one `ok` or `FAIL` line per check."""
-
 import os
 import subprocess
 import sys
@@ -20,8 +18,6 @@ from app.db.provision import (
 )
 
 BACKEND = Path(__file__).resolve().parent.parent
-MIGRATE_DB = "app_migrate"
-SEEDED_DB = "app_migrate_seeded"
 results: list[bool] = []
 
 
@@ -108,7 +104,10 @@ def main() -> int:
         username=settings.POSTGRES_USER,
         password=require("POSTGRES_PASSWORD", settings.POSTGRES_PASSWORD),
     )
-    provision(admin, [MIGRATE_DB, SEEDED_DB])
+    base_db = require("DATABASE_URL database", admin.database)
+    migrate_db = os.environ.get("MIGRATE_DB") or f"{base_db}_migrate"
+    seeded_db = os.environ.get("SEEDED_DB") or f"{base_db}_migrate_seeded"
+    provision(admin, [migrate_db, seeded_db])
     migrator_pw = require("APP_MIGRATOR_PASSWORD", settings.APP_MIGRATOR_PASSWORD)
     runtime_pw = require("APP_RUNTIME_PASSWORD", settings.APP_RUNTIME_PASSWORD)
 
@@ -125,7 +124,7 @@ def main() -> int:
         )
         return Connection.connect(dsn, autocommit=True)
 
-    migrate = url(MIGRATOR, migrator_pw, MIGRATE_DB)
+    migrate = url(MIGRATOR, migrator_pw, migrate_db)
 
     result = alembic(migrate, "upgrade", "head")
     report(
@@ -149,14 +148,14 @@ def main() -> int:
     elif previous is None or not isinstance(previous, str):
         report("seeded upgrade", True, "head is the first revision, nothing to seed")
     else:
-        seeded = url(MIGRATOR, migrator_pw, SEEDED_DB)
+        seeded = url(MIGRATOR, migrator_pw, seeded_db)
         result = alembic(seeded, "upgrade", previous)
-        with pg(MIGRATOR, migrator_pw, SEEDED_DB) as conn:
+        with pg(MIGRATOR, migrator_pw, seeded_db) as conn:
             if result.returncode == 0:
                 seed(conn)
             before = counts(conn)
         result2 = alembic(seeded, "upgrade", "head")
-        with pg(MIGRATOR, migrator_pw, SEEDED_DB) as conn:
+        with pg(MIGRATOR, migrator_pw, seeded_db) as conn:
             after = counts(conn)
         kept = all(after.get(t) == n for t, n in before.items())
         ok = result.returncode == 0 and result2.returncode == 0 and kept
@@ -174,7 +173,7 @@ def main() -> int:
         "" if ok else last_line(down if down.returncode else up),
     )
 
-    with pg(RUNTIME, runtime_pw, MIGRATE_DB) as conn:
+    with pg(RUNTIME, runtime_pw, migrate_db) as conn:
         try:
             conn.execute("CREATE TABLE runtime_ddl_probe (id int)")
             report("app_runtime cannot CREATE TABLE", False, "CREATE TABLE succeeded")
@@ -185,7 +184,7 @@ def main() -> int:
                 denied,
                 "" if denied else str(error).strip(),
             )
-    with pg(MIGRATOR, migrator_pw, MIGRATE_DB) as conn:
+    with pg(MIGRATOR, migrator_pw, migrate_db) as conn:
         owners = conn.execute(
             "SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'"
         ).fetchall()
