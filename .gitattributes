@@ -5,3 +5,4 @@
 frontend/src/client/** linguist-generated=true
 uv.lock linguist-generated=true
 bun.lock linguist-generated=true
+ops/verify/contracts/openapi.json linguist-generated=true
