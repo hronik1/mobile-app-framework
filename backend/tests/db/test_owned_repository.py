@@ -5,7 +5,9 @@ from fastapi import HTTPException
 from sqlmodel import Session, col
 
 from app.db.owned_repository import OwnedRepository
-from app.models import Item, ItemCreate, ItemUpdate, User
+from app.resources.item.models import Item
+from app.resources.item.schemas import ItemCreate, ItemUpdate
+from app.resources.user.models import User
 from tests.utils.user import create_random_user
 from tests.utils.utils import random_lower_string
 
