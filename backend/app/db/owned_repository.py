@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import UnaryExpression
 from sqlmodel import Session, SQLModel, col, func, select
 
-from app.models import User
+from app.resources.user.models import User
 
 
 class OwnedRepository[ModelT: SQLModel, CreateT: SQLModel, UpdateT: SQLModel]:

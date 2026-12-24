@@ -2,10 +2,10 @@ import uuid
 
 from sqlmodel import Session
 
-from app.models import User
 from app.resources.item.models import Item
 from app.resources.item.repo import ItemRepository
 from app.resources.item.schemas import ItemCreate, ItemUpdate
+from app.resources.user.models import User
 
 
 class ItemService:

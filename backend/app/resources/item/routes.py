@@ -4,7 +4,6 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, SessionDep
-from app.models import Message
 from app.resources.item.schemas import (
     ItemCreate,
     ItemPublic,
@@ -12,6 +11,7 @@ from app.resources.item.schemas import (
     ItemUpdate,
 )
 from app.resources.item.service import ItemService
+from app.schemas import Message
 
 router = APIRouter(prefix="/items", tags=["items"])
 
