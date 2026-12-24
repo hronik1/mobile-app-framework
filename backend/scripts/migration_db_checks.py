@@ -105,7 +105,7 @@ def seed(conn: Connection) -> int:
 def main() -> int:
     settings = ProvisionSettings()
     admin = make_url(settings.DATABASE_URL).set(
-        username="postgres",
+        username=settings.POSTGRES_USER,
         password=require("POSTGRES_PASSWORD", settings.POSTGRES_PASSWORD),
     )
     provision(admin, [MIGRATE_DB, SEEDED_DB])
