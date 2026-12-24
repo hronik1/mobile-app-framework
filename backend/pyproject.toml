@@ -54,6 +54,7 @@ select = [
     "UP",  # pyupgrade
     "ARG001", # unused arguments in functions
     "T201",   # print statements are not allowed
+    "S608",  # SQL built from strings, see docs/rfcs/0001/j-security.md
 ]
 ignore = [
     "E501",  # line too long, handled by black
