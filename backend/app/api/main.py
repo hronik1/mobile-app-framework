@@ -1,8 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.routes import login, private, users, utils
+from app.api.routes import login, private, utils
 from app.core.config import settings
 from app.resources.item import routes as items
+from app.resources.user import routes as users
 
 api_router = APIRouter()
 api_router.include_router(login.router)

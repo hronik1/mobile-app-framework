@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlmodel import Field, Relationship, SQLModel
 
-from app.models import User, get_datetime_utc
+from app.resources.user.models import User, get_datetime_utc
 
 
 # Database model, database table inferred from class name
