@@ -3,6 +3,7 @@ import { Stack } from "./compose";
 import { parseJunit } from "./junit";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
+import { checkWorkersAfter, checkWorkersBefore, inspectWorkers } from "./workers";
 
 /**
  * Outbox behavior tests (backend/tests/outbox) against a private Postgres, with
@@ -19,6 +20,8 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	try {
 		await stack.up(["db", "worker"]);
 		await stack.must(["up", "-d", "--no-recreate", "--scale", "worker=2", "worker"], "scale worker to 2");
+		const workersBefore = await inspectWorkers((args) => stack.compose(args));
+		const beforeProblems = checkWorkersBefore(workersBefore);
 		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
 		await Bun.write(testDbEnv, names.map((n) => [n, stack.env[n] ?? ""].join("=")).join(String.fromCharCode(10)), { mode: 0o644 });
 		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
@@ -51,23 +54,20 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 			return { kind: "fail", passed: 0, total: 0, failures: [`pytest startup failed, see ${ctx.log}`] };
 		}
 		const counts = parseJunit(await file.text());
-		if (counts.failures.length > 0) {
-			return { kind: "fail", passed: counts.passed, total: counts.total, failures: counts.failures };
-		}
-		const workers = await stack.compose(["ps", "--status", "running", "--quiet", "worker"]);
-		const running = workers.out.split("\n").filter((line) => line.trim() !== "").length;
-		if (running !== 2) {
+		const workerProblems = [...beforeProblems, ...checkWorkersAfter(workersBefore, await inspectWorkers((args) => stack.compose(args)))];
+		const total = counts.total + 1;
+		if (counts.failures.length > 0 || workerProblems.length > 0) {
 			return {
 				kind: "fail",
-				passed: counts.passed,
-				total: counts.total + 1,
-				failures: [`compose worker: expected 2 running replicas, got ${running}, see ${ctx.log}`],
+				passed: counts.passed + (workerProblems.length > 0 ? 0 : 1),
+				total,
+				failures: [...counts.failures, ...workerProblems],
 			};
 		}
 		if (tests.code !== 0) {
-			return { kind: "fail", passed: counts.passed, total: counts.total, failures: [`pytest exited ${tests.code}, see ${ctx.log}`] };
+			return { kind: "fail", passed: counts.passed, total, failures: [`pytest exited ${tests.code}, see ${ctx.log}`] };
 		}
-		return { kind: "pass", passed: counts.passed + 1, total: counts.total + 1, unit: "checks" };
+		return { kind: "pass", passed: total, total, unit: "checks" };
 	} finally {
 		rmSync(testDbEnv, { force: true });
 		if (existsSync(junit)) copyFileSync(junit, `${out}/async-junit.xml`);
