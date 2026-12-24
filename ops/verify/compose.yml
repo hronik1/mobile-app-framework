@@ -1,6 +1,8 @@
 # Overlay that ./verify adds to compose.yml. It gives each run its own image tag,
 # an ephemeral localhost port for the API, and a local SMTP sink.
 services:
+  provision:
+    image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   prestart:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   backend:

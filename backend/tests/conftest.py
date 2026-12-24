@@ -19,6 +19,14 @@ from sqlmodel import Session
 from app.api.deps import get_db
 from app.core.config import settings
 from app.core.db import init_db
+from app.db.provision import (
+    MIGRATOR,
+    RUNTIME,
+    ProvisionSettings,
+    provision,
+    require,
+    role_url,
+)
 from app.main import app
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
@@ -26,22 +34,51 @@ from tests.utils.utils import get_superuser_token_headers
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
+# Role setup passwords for the test databases. ./verify mounts them only into
+# the test run. On a host, they come from the environment or ../.env.
+_test_db_env = Path(__file__).resolve().parents[2] / ".verify-test-db.env"
+if _test_db_env.exists():
+    for _line in _test_db_env.read_text().splitlines():
+        _key, _, _value = _line.partition("=")
+        if _key:
+            os.environ.setdefault(_key, _value)
 
-def _url(database: str) -> URL:
-    return make_url(str(settings.DATABASE_URL)).set(database=database)
+
+def _admin_url(database: str) -> URL:
+    """Superuser URL. Creating databases and roles needs the superuser."""
+    url = make_url(str(settings.DATABASE_URL))
+    admin = ProvisionSettings()
+    password = require("POSTGRES_PASSWORD", admin.POSTGRES_PASSWORD)
+    return url.set(username=admin.POSTGRES_USER, password=password, database=database)
+
+
+def _runtime_url(database: str) -> URL:
+    """URL of `app_runtime`, the role the app connects as."""
+    password = require("APP_RUNTIME_PASSWORD", ProvisionSettings().APP_RUNTIME_PASSWORD)
+    return role_url(_admin_url(database), RUNTIME, password)
+
+
+def _migrator_url(database: str) -> URL:
+    password = require(
+        "APP_MIGRATOR_PASSWORD", ProvisionSettings().APP_MIGRATOR_PASSWORD
+    )
+    return role_url(_admin_url(database), MIGRATOR, password)
 
 
 def _recreate_database(name: str, template: str | None = None) -> None:
-    admin = create_engine(_url("postgres"), isolation_level="AUTOCOMMIT")
-    clone = f' TEMPLATE "{template}"' if template else ""
+    admin = create_engine(_admin_url("postgres"), isolation_level="AUTOCOMMIT")
+    # A clone keeps the template's owner, app_migrator.
+    source = f'"{template}"' if template else "template0"
     with admin.connect() as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        conn.execute(text(f'CREATE DATABASE "{name}"{clone}'))
+        conn.execute(
+            text(f'CREATE DATABASE "{name}" OWNER "{MIGRATOR}" TEMPLATE {source}')
+        )
     admin.dispose()
 
 
 def _drop_database(name: str) -> None:
-    admin = create_engine(_url("postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(_admin_url("postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
     admin.dispose()
@@ -57,15 +94,19 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """Build the template once per run, before xdist starts its workers."""
     if hasattr(session.config, "workerinput"):
         return
+    # Creates the roles first, because the template is owned by app_migrator.
+    provision(_admin_url("postgres"), [])
     _recreate_database(TEMPLATE_DB)
-    template_url = _url(TEMPLATE_DB).render_as_string(hide_password=False)
+    provision(_admin_url("postgres"), [TEMPLATE_DB])
+    # Alembic logs in as app_migrator (see app/alembic/env.py).
+    template_url = _admin_url(TEMPLATE_DB).render_as_string(hide_password=False)
     subprocess.run(
         ["alembic", "upgrade", "head"],
         cwd=BACKEND_DIR,
         env={**os.environ, "DATABASE_URL": template_url},
         check=True,
     )
-    engine = create_engine(_url(TEMPLATE_DB))
+    engine = create_engine(_migrator_url(TEMPLATE_DB))
     _seed(engine)
     engine.dispose()
 
@@ -74,13 +115,15 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 def worker_engine(worker_id: str) -> Generator[Engine]:
     name = f"app_test_{worker_id}"
     _recreate_database(name, template=TEMPLATE_DB)
-    engine = create_engine(_url(name), pool_pre_ping=True)
+    engine = create_engine(_runtime_url(name), pool_pre_ping=True)
     yield engine
     engine.dispose()
     _drop_database(name)
 
 
-def _truncate(engine: Engine) -> None:
+def _truncate(database: str) -> None:
+    # TRUNCATE needs the table owner, so connect as app_migrator.
+    engine = create_engine(_migrator_url(database))
     with engine.begin() as conn:
         tables = conn.execute(
             text(
@@ -92,6 +135,7 @@ def _truncate(engine: Engine) -> None:
         if names:
             conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     _seed(engine)
+    engine.dispose()
 
 
 @pytest.fixture
@@ -99,7 +143,7 @@ def db(request: pytest.FixtureRequest, worker_engine: Engine) -> Generator[Sessi
     if request.node.get_closest_marker("commits"):
         with Session(worker_engine) as session:
             yield session
-        _truncate(worker_engine)
+        _truncate(str(worker_engine.url.database))
         return
     with worker_engine.connect() as conn:
         outer = conn.begin()

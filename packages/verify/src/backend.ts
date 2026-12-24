@@ -8,6 +8,7 @@ const COVERAGE_GATE_MISSED = /Required test coverage of \d+% not reached/;
 
 /** ruff, then pytest with xdist inside the backend image, against a private Postgres. */
 export async function backend(ctx: LayerContext): Promise<Outcome> {
+	const testDbEnv = `${ctx.root}/verify-out/test-db.env`;
 	const out = `${ctx.root}/verify-out`;
 	const stack = new Stack(ctx.root, "backend", ctx.log);
 	const junit = `${out}/backend-${stack.project}-junit.xml`;
@@ -15,6 +16,10 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 	rmSync(junit, { force: true });
 	try {
 		await stack.up(["db", "mailpit"]);
+		// Test DB role setup needs the superuser and migrator passwords, which the
+		// backend service does not get. Pass them in a file only this run mounts.
+		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
+		await Bun.write(testDbEnv, names.map((n) => [n, stack.env[n] ?? ""].join("=")).join(String.fromCharCode(10)), { mode: 0o644 });
 		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
 		const tests = await stack.compose([
 			"run",
@@ -25,6 +30,8 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			// The image already holds the app code. Tests are not in the image.
 			"-v",
 			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
+			"-v",
+			`${testDbEnv}:/app/.verify-test-db.env:ro`,
 			"-v",
 			`${out}:/out`,
 			"-e",
@@ -54,6 +61,7 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 		}
 		return { kind: "pass", passed: counts.passed, total: counts.total, unit: "tests" };
 	} finally {
+		rmSync(testDbEnv, { force: true });
 		if (existsSync(junit)) copyFileSync(junit, `${out}/backend-junit.xml`);
 		rmSync(junit, { force: true });
 		await stack.down();

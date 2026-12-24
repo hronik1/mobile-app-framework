@@ -4,6 +4,8 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from app.db.provision import MIGRATOR, ProvisionSettings, role_url
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
@@ -31,7 +33,26 @@ target_metadata = SQLModel.metadata
 
 
 def get_url():
+    # Migrations run as app_migrator, which owns the schema. The app itself
+    # connects as app_runtime. Fall back to DATABASE_URL when no migrator
+    # password is configured.
+    migrator_password = ProvisionSettings().APP_MIGRATOR_PASSWORD
+    if migrator_password:
+        return role_url(
+            str(settings.DATABASE_URL), MIGRATOR, migrator_password
+        ).render_as_string(hide_password=False)
     return str(settings.DATABASE_URL)
+
+
+def set_migration_timeouts() -> None:
+    # A migration that waits behind a long transaction fails instead of
+    # queueing a lock that blocks all traffic. Session-level SET, not SET
+    # LOCAL, so the timeouts also hold inside autocommit blocks such as
+    # CREATE INDEX CONCURRENTLY. Each Alembic run uses its own NullPool
+    # connection, which is closed afterwards. See
+    # docs/rfcs/0001/a-backend-and-data.md#postgres-locks
+    context.execute("SET lock_timeout = '5s'")
+    context.execute("SET statement_timeout = '60s'")
 
 
 def run_migrations_offline():
@@ -52,6 +73,7 @@ def run_migrations_offline():
     )
 
     with context.begin_transaction():
+        set_migration_timeouts()
         context.run_migrations()
 
 
@@ -77,6 +99,7 @@ def run_migrations_online():
         )
 
         with context.begin_transaction():
+            set_migration_timeouts()
             context.run_migrations()
 
 
