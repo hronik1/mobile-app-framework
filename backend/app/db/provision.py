@@ -24,6 +24,7 @@ class ProvisionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
     DATABASE_URL: str = ""
     POSTGRES_USER: str = "postgres"
+    POSTGRES_MAINTENANCE_DB: str = "postgres"
     POSTGRES_PASSWORD: str = ""
     APP_MIGRATOR_PASSWORD: str | None = None
     APP_RUNTIME_PASSWORD: str | None = None
@@ -64,7 +65,9 @@ def provision(
     """Create or update both roles, then prepare each database. Creates missing databases."""
     settings = ProvisionSettings()
     extensions = declared_extensions() if extensions is None else extensions
-    admin = admin_url.set(drivername="postgresql", database="postgres")
+    admin = admin_url.set(
+        drivername="postgresql", database=settings.POSTGRES_MAINTENANCE_DB
+    )
     runtime = sql.Identifier(RUNTIME)
     migrator = sql.Identifier(MIGRATOR)
     with Connection.connect(

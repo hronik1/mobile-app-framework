@@ -94,3 +94,9 @@ repos:
         files: ^\.github\/workflows\/
         require_serial: true
         pass_filenames: false
+
+      - id: config-boundary
+        name: config boundary literals and check tests
+        entry: bash -c 'uv run python scripts/check-config-boundary.py && uv run python scripts/test_config_boundary.py'
+        language: unsupported
+        pass_filenames: false
