@@ -66,6 +66,7 @@ select = [
     "C4",  # flake8-comprehensions
     "UP",  # pyupgrade
     "ARG001", # unused arguments in functions
+    "ERA",  # commented-out code
     "T201",   # print statements are not allowed
     "S608",  # SQL built from strings, see docs/rfcs/0001/j-security.md
 ]

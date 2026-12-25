@@ -2,6 +2,9 @@
 dev = [
     "prek>=0.5.3,<1.0.0",
     "zizmor>=1.32.0",
+    "tree-sitter>=0.25.2,<1.0.0",
+    "tree-sitter-bash>=0.25.1,<1.0.0",
+    "tree-sitter-typescript>=0.23.2,<1.0.0",
 ]
 
 [tool.uv.workspace]
