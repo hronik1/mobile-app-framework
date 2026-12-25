@@ -173,6 +173,67 @@ describe("LlamaRnLLM", () => {
     expect(binding.context?.stopped).toBeGreaterThan(0)
   })
 
+  test("return on a generation that does not own the native completion leaves it running", async () => {
+    const { llm, binding } = await loaded({
+      tokens: ["one", " two", " three", " four", " five", " six"],
+      delayMs: 30,
+    })
+    const active = llm.generate("hi")[Symbol.asyncIterator]()
+    expect((await active.next()).done).toBe(false)
+
+    const unstarted = llm.generate("later")[Symbol.asyncIterator]()
+    await unstarted.return?.()
+
+    const busy = llm.generate("busy")[Symbol.asyncIterator]()
+    expect(await codeOf(busy.next())).toBe("BUSY")
+    await busy.return?.()
+
+    expect(binding.context?.stopped).toBe(0)
+    const next = await active.next()
+    expect(next.done).toBe(false)
+    await active.return?.()
+  })
+
+  test("return on a finished or idle-released generation does not stop the next one", async () => {
+    const { llm, binding } = await loaded({
+      tokens: ["one", " two", " three", " four"],
+      delayMs: 20,
+    })
+    const finished = llm.generate("hi")[Symbol.asyncIterator]()
+    while (!(await finished.next()).done) {}
+
+    const idle = llm
+      .generate("idle", { idleTimeoutMs: 20 })
+      [Symbol.asyncIterator]()
+    expect((await idle.next()).done).toBe(false)
+    await Bun.sleep(60)
+    expect(await codeOf(idle.next())).toBe("IDLE_TIMEOUT")
+
+    const stoppedBefore = binding.context?.stopped ?? 0
+    const active = llm.generate("next")[Symbol.asyncIterator]()
+    expect((await active.next()).done).toBe(false)
+    await finished.return?.()
+    await idle.return?.()
+    expect(binding.context?.stopped).toBe(stoppedBefore)
+    expect((await active.next()).done).toBe(false)
+    await active.return?.()
+  })
+
+  test("loading another model clears the active generation", async () => {
+    const { llm, binding } = await loaded({ delayMs: 30 })
+    const active = llm.generate("hi")[Symbol.asyncIterator]()
+    expect((await active.next()).done).toBe(false)
+    const previous = binding.context
+    await llm.load(model)
+    expect(previous?.released).toBe(true)
+    expect(await codeOf(active.next())).toBe("ABORTED")
+    const texts: string[] = []
+    for await (const token of llm.generate("again", { maxTokens: 2 })) {
+      texts.push(token.text)
+    }
+    expect(texts.length).toBe(2)
+  })
+
   test("unload releases the native context", async () => {
     const { llm, binding } = await loaded()
     await llm.unload()
