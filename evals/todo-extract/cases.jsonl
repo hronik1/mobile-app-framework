@@ -1,0 +1,100 @@
+{"input": "remind me to call mom", "expected": {"title": "call mom", "due": null}}
+{"input": "please call the dentist on tuesday", "expected": {"title": "call the dentist", "due": "tue"}}
+{"input": "don't forget to call grandma saturday at 3pm", "expected": {"title": "call grandma", "due": "sat 15:00"}}
+{"input": "i need to call the bank tomorrow at 7pm", "expected": {"title": "call the bank", "due": "tue 19:00"}}
+{"input": "wednesday at 5: call Alex", "expected": {"title": "call Alex", "due": "wed 17:00"}}
+{"input": "can you add call the landlord", "expected": {"title": "call the landlord", "due": null}}
+{"input": "remember to email the team on sunday", "expected": {"title": "email the team", "due": "sun"}}
+{"input": "email Sam thursday at 6:15pm", "expected": {"title": "email Sam", "due": "thu 18:15"}}
+{"input": "remind me to email the accountant tomorrow at 3pm", "expected": {"title": "email the accountant", "due": "tue 15:00"}}
+{"input": "monday at 7pm: email my professor", "expected": {"title": "email my professor", "due": "mon 19:00"}}
+{"input": "don't forget to email HR", "expected": {"title": "email HR", "due": null}}
+{"input": "i need to buy milk on friday", "expected": {"title": "buy milk", "due": "fri"}}
+{"input": "todo: buy groceries tuesday at noon", "expected": {"title": "buy groceries", "due": "tue 12:00"}}
+{"input": "can you add buy a birthday gift tomorrow at 6:15pm", "expected": {"title": "buy a birthday gift", "due": "tue 18:15"}}
+{"input": "saturday at 3pm: buy stamps", "expected": {"title": "buy stamps", "due": "sat 15:00"}}
+{"input": "buy dog food", "expected": {"title": "buy dog food", "due": null}}
+{"input": "remind me to buy coffee beans on wednesday", "expected": {"title": "buy coffee beans", "due": "wed"}}
+{"input": "please pay the rent sunday at 9am", "expected": {"title": "pay the rent", "due": "sun 09:00"}}
+{"input": "don't forget to pay the electricity bill tomorrow at noon", "expected": {"title": "pay the electricity bill", "due": "tue 12:00"}}
+{"input": "thursday at 6:15pm: pay the credit card", "expected": {"title": "pay the credit card", "due": "thu 18:15"}}
+{"input": "todo: pay tuition", "expected": {"title": "pay tuition", "due": null}}
+{"input": "can you add book a dentist appointment on monday", "expected": {"title": "book a dentist appointment", "due": "mon"}}
+{"input": "remember to book flights to Denver friday at 10am", "expected": {"title": "book flights to Denver", "due": "fri 10:00"}}
+{"input": "book a table for four tomorrow at 9am", "expected": {"title": "book a table for four", "due": "tue 09:00"}}
+{"input": "tuesday at noon: book the car service", "expected": {"title": "book the car service", "due": "tue 12:00"}}
+{"input": "please submit the report", "expected": {"title": "submit the report", "due": null}}
+{"input": "don't forget to submit the tax forms on saturday", "expected": {"title": "submit the tax forms", "due": "sat"}}
+{"input": "i need to submit the expense claim wednesday at 8:30", "expected": {"title": "submit the expense claim", "due": "wed 08:30"}}
+{"input": "todo: submit my assignment tomorrow at 10am", "expected": {"title": "submit my assignment", "due": "tue 10:00"}}
+{"input": "sunday at 9am: pick up the dry cleaning", "expected": {"title": "pick up the dry cleaning", "due": "sun 09:00"}}
+{"input": "remember to pick up the kids", "expected": {"title": "pick up the kids", "due": null}}
+{"input": "pick up the package on thursday", "expected": {"title": "pick up the package", "due": "thu"}}
+{"input": "remind me to pick up my prescription monday at 5", "expected": {"title": "pick up my prescription", "due": "mon 17:00"}}
+{"input": "please water the plants tomorrow at 8:30", "expected": {"title": "water the plants", "due": "tue 08:30"}}
+{"input": "friday at 10am: water the garden", "expected": {"title": "water the garden", "due": "fri 10:00"}}
+{"input": "i need to renew my passport", "expected": {"title": "renew my passport", "due": null}}
+{"input": "todo: renew the gym membership on tuesday", "expected": {"title": "renew the gym membership", "due": "tue"}}
+{"input": "can you add renew the car registration saturday at 7pm", "expected": {"title": "renew the car registration", "due": "sat 19:00"}}
+{"input": "remember to schedule a meeting with Dana tomorrow at 5", "expected": {"title": "schedule a meeting with Dana", "due": "tue 17:00"}}
+{"input": "wednesday at 8:30: schedule the oil change", "expected": {"title": "schedule the oil change", "due": "wed 08:30"}}
+{"input": "remind me to schedule a haircut", "expected": {"title": "schedule a haircut", "due": null}}
+{"input": "please send the invoice on sunday", "expected": {"title": "send the invoice", "due": "sun"}}
+{"input": "don't forget to send the signed contract thursday at 3pm", "expected": {"title": "send the signed contract", "due": "thu 15:00"}}
+{"input": "i need to send thank you notes tomorrow at 7pm", "expected": {"title": "send thank you notes", "due": "tue 19:00"}}
+{"input": "monday at 5: clean the garage", "expected": {"title": "clean the garage", "due": "mon 17:00"}}
+{"input": "can you add clean the kitchen", "expected": {"title": "clean the kitchen", "due": null}}
+{"input": "remember to clean the windows on friday", "expected": {"title": "clean the windows", "due": "fri"}}
+{"input": "review the pull request tuesday at 6:15pm", "expected": {"title": "review the pull request", "due": "tue 18:15"}}
+{"input": "remind me to review the budget tomorrow at 3pm", "expected": {"title": "review the budget", "due": "tue 15:00"}}
+{"input": "saturday at 7pm: review the draft proposal", "expected": {"title": "review the draft proposal", "due": "sat 19:00"}}
+{"input": "don't forget to return the library books", "expected": {"title": "return the library books", "due": null}}
+{"input": "i need to return the online order on wednesday", "expected": {"title": "return the online order", "due": "wed"}}
+{"input": "todo: call mom sunday at noon", "expected": {"title": "call mom", "due": "sun 12:00"}}
+{"input": "can you add call the dentist tomorrow at 6:15pm", "expected": {"title": "call the dentist", "due": "tue 18:15"}}
+{"input": "thursday at 3pm: call grandma", "expected": {"title": "call grandma", "due": "thu 15:00"}}
+{"input": "call the bank", "expected": {"title": "call the bank", "due": null}}
+{"input": "remind me to call Alex on monday", "expected": {"title": "call Alex", "due": "mon"}}
+{"input": "please call the landlord friday at 9am", "expected": {"title": "call the landlord", "due": "fri 09:00"}}
+{"input": "don't forget to email the team tomorrow at noon", "expected": {"title": "email the team", "due": "tue 12:00"}}
+{"input": "tuesday at 6:15pm: email Sam", "expected": {"title": "email Sam", "due": "tue 18:15"}}
+{"input": "todo: email the accountant", "expected": {"title": "email the accountant", "due": null}}
+{"input": "can you add email my professor on saturday", "expected": {"title": "email my professor", "due": "sat"}}
+{"input": "remember to email HR wednesday at 10am", "expected": {"title": "email HR", "due": "wed 10:00"}}
+{"input": "buy milk tomorrow at 9am", "expected": {"title": "buy milk", "due": "tue 09:00"}}
+{"input": "sunday at noon: buy groceries", "expected": {"title": "buy groceries", "due": "sun 12:00"}}
+{"input": "please buy a birthday gift", "expected": {"title": "buy a birthday gift", "due": null}}
+{"input": "don't forget to buy stamps on thursday", "expected": {"title": "buy stamps", "due": "thu"}}
+{"input": "i need to buy dog food monday at 8:30", "expected": {"title": "buy dog food", "due": "mon 08:30"}}
+{"input": "todo: buy coffee beans tomorrow at 10am", "expected": {"title": "buy coffee beans", "due": "tue 10:00"}}
+{"input": "friday at 9am: pay the rent", "expected": {"title": "pay the rent", "due": "fri 09:00"}}
+{"input": "remember to pay the electricity bill", "expected": {"title": "pay the electricity bill", "due": null}}
+{"input": "pay the credit card on tuesday", "expected": {"title": "pay the credit card", "due": "tue"}}
+{"input": "remind me to pay tuition saturday at 5", "expected": {"title": "pay tuition", "due": "sat 17:00"}}
+{"input": "please book a dentist appointment tomorrow at 8:30", "expected": {"title": "book a dentist appointment", "due": "tue 08:30"}}
+{"input": "wednesday at 10am: book flights to Denver", "expected": {"title": "book flights to Denver", "due": "wed 10:00"}}
+{"input": "i need to book a table for four", "expected": {"title": "book a table for four", "due": null}}
+{"input": "todo: book the car service on sunday", "expected": {"title": "book the car service", "due": "sun"}}
+{"input": "can you add submit the report thursday at 7pm", "expected": {"title": "submit the report", "due": "thu 19:00"}}
+{"input": "remember to submit the tax forms tomorrow at 5", "expected": {"title": "submit the tax forms", "due": "tue 17:00"}}
+{"input": "monday at 8:30: submit the expense claim", "expected": {"title": "submit the expense claim", "due": "mon 08:30"}}
+{"input": "remind me to submit my assignment", "expected": {"title": "submit my assignment", "due": null}}
+{"input": "please pick up the dry cleaning on friday", "expected": {"title": "pick up the dry cleaning", "due": "fri"}}
+{"input": "don't forget to pick up the kids tuesday at 3pm", "expected": {"title": "pick up the kids", "due": "tue 15:00"}}
+{"input": "i need to pick up the package tomorrow at 7pm", "expected": {"title": "pick up the package", "due": "tue 19:00"}}
+{"input": "saturday at 5: pick up my prescription", "expected": {"title": "pick up my prescription", "due": "sat 17:00"}}
+{"input": "can you add water the plants", "expected": {"title": "water the plants", "due": null}}
+{"input": "remember to water the garden on wednesday", "expected": {"title": "water the garden", "due": "wed"}}
+{"input": "renew my passport sunday at 6:15pm", "expected": {"title": "renew my passport", "due": "sun 18:15"}}
+{"input": "remind me to renew the gym membership tomorrow at 3pm", "expected": {"title": "renew the gym membership", "due": "tue 15:00"}}
+{"input": "thursday at 7pm: renew the car registration", "expected": {"title": "renew the car registration", "due": "thu 19:00"}}
+{"input": "don't forget to schedule a meeting with Dana", "expected": {"title": "schedule a meeting with Dana", "due": null}}
+{"input": "i need to schedule the oil change on monday", "expected": {"title": "schedule the oil change", "due": "mon"}}
+{"input": "todo: schedule a haircut friday at noon", "expected": {"title": "schedule a haircut", "due": "fri 12:00"}}
+{"input": "can you add send the invoice tomorrow at 6:15pm", "expected": {"title": "send the invoice", "due": "tue 18:15"}}
+{"input": "tuesday at 3pm: send the signed contract", "expected": {"title": "send the signed contract", "due": "tue 15:00"}}
+{"input": "send thank you notes", "expected": {"title": "send thank you notes", "due": null}}
+{"input": "remind me to clean the garage on saturday", "expected": {"title": "clean the garage", "due": "sat"}}
+{"input": "please clean the kitchen wednesday at 9am", "expected": {"title": "clean the kitchen", "due": "wed 09:00"}}
+{"input": "don't forget to clean the windows tomorrow at noon", "expected": {"title": "clean the windows", "due": "tue 12:00"}}
+{"input": "sunday at 6:15pm: review the pull request", "expected": {"title": "review the pull request", "due": "sun 18:15"}}
