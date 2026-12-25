@@ -26,6 +26,12 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
   throw new Error("expected an LLMError")
 }
 
+const iterate = (
+  llm: LLM,
+  prompt: string,
+  opts?: Parameters<LLM["generate"]>[1],
+) => llm.generate(prompt, opts)[Symbol.asyncIterator]()
+
 async function loaded(
   create: () => LLMContractSetup | Promise<LLMContractSetup>,
 ) {
@@ -53,25 +59,21 @@ export function runLLMContractTests(
 
     test("the first next before load rejects with NOT_LOADED", async () => {
       const { llm, prompt } = await create()
-      const iterator = llm
-        .generate(prompt ?? "contract prompt")
-        [Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt ?? "contract prompt")
       expect(await codeOf(iterator.next())).toBe("NOT_LOADED")
     })
 
     test("the first next after unload rejects with NOT_LOADED", async () => {
       const { llm, prompt } = await loaded(create)
       await llm.unload()
-      const iterator = llm.generate(prompt)[Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt)
       expect(await codeOf(iterator.next())).toBe("NOT_LOADED")
     })
 
     test("aborting signal rejects with ABORTED and frees the slot", async () => {
       const { llm, prompt } = await loaded(create)
       const controller = new AbortController()
-      const iterator = llm
-        .generate(prompt, { signal: controller.signal })
-        [Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt, { signal: controller.signal })
       const first = await iterator.next()
       expect(first.done).toBe(false)
       controller.abort()
@@ -81,28 +83,24 @@ export function runLLMContractTests(
 
     test("an already aborted signal rejects with ABORTED on the first next", async () => {
       const { llm, prompt } = await loaded(create)
-      const iterator = llm
-        .generate(prompt, { signal: AbortSignal.abort() })
-        [Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt, { signal: AbortSignal.abort() })
       expect(await codeOf(iterator.next())).toBe("ABORTED")
     })
 
     test("unload during generate aborts the active generation", async () => {
       const { llm, prompt } = await loaded(create)
-      const iterator = llm.generate(prompt)[Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt)
       expect((await iterator.next()).done).toBe(false)
       await llm.unload()
       expect(await codeOf(iterator.next())).toBe("ABORTED")
-      expect(
-        await codeOf(llm.generate(prompt)[Symbol.asyncIterator]().next()),
-      ).toBe("NOT_LOADED")
+      expect(await codeOf(iterate(llm, prompt).next())).toBe("NOT_LOADED")
     })
 
     test("a second generation rejects with BUSY on its first next", async () => {
       const { llm, prompt } = await loaded(create)
-      const first = llm.generate(prompt)[Symbol.asyncIterator]()
+      const first = iterate(llm, prompt)
       expect((await first.next()).done).toBe(false)
-      const second = llm.generate(prompt)[Symbol.asyncIterator]()
+      const second = iterate(llm, prompt)
       expect(await codeOf(second.next())).toBe("BUSY")
       expect(await codeOf(second.next())).toBe("BUSY")
       await first.return?.()
@@ -111,7 +109,7 @@ export function runLLMContractTests(
 
     test("return frees the model for the next generation", async () => {
       const { llm, prompt } = await loaded(create)
-      const iterator = llm.generate(prompt)[Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt)
       expect((await iterator.next()).done).toBe(false)
       await iterator.return?.()
       expect((await collect(llm.generate(prompt))).length).toBeGreaterThan(0)
@@ -125,9 +123,7 @@ export function runLLMContractTests(
 
     test("idle timeout rejects with IDLE_TIMEOUT and frees the model", async () => {
       const { llm, prompt } = await loaded(create)
-      const iterator = llm
-        .generate(prompt, { idleTimeoutMs: 20 })
-        [Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt, { idleTimeoutMs: 20 })
       expect((await iterator.next()).done).toBe(false)
       await Bun.sleep(60)
       expect(await codeOf(iterator.next())).toBe("IDLE_TIMEOUT")
@@ -136,12 +132,10 @@ export function runLLMContractTests(
 
     test("grammar and jsonSchema together reject with RUNTIME", async () => {
       const { llm, prompt } = await loaded(create)
-      const iterator = llm
-        .generate(prompt, {
-          grammar: 'root ::= "a"',
-          jsonSchema: { type: "string" },
-        })
-        [Symbol.asyncIterator]()
+      const iterator = iterate(llm, prompt, {
+        grammar: 'root ::= "a"',
+        jsonSchema: { type: "string" },
+      })
       expect(await codeOf(iterator.next())).toBe("RUNTIME")
     })
 
@@ -149,9 +143,7 @@ export function runLLMContractTests(
       "maxTokens %p rejects with RUNTIME",
       async (maxTokens) => {
         const { llm, prompt } = await loaded(create)
-        const iterator = llm
-          .generate(prompt, { maxTokens })
-          [Symbol.asyncIterator]()
+        const iterator = iterate(llm, prompt, { maxTokens })
         expect(await codeOf(iterator.next())).toBe("RUNTIME")
       },
     )
@@ -160,9 +152,7 @@ export function runLLMContractTests(
       "idleTimeoutMs %p rejects with RUNTIME",
       async (idleTimeoutMs) => {
         const { llm, prompt } = await loaded(create)
-        const iterator = llm
-          .generate(prompt, { idleTimeoutMs })
-          [Symbol.asyncIterator]()
+        const iterator = iterate(llm, prompt, { idleTimeoutMs })
         expect(await codeOf(iterator.next())).toBe("RUNTIME")
       },
     )
