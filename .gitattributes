@@ -9,3 +9,5 @@ bun.lock linguist-generated=true
 ops/verify/contracts/openapi.json linguist-generated=true
 frontend/src/routeTree.gen.ts linguist-generated=true
 ops/verify/workflow-histories/*.json linguist-generated=true
+frontend/src/tokens.css linguist-generated=true
+mobile/src/ui/tokens.native.ts linguist-generated=true

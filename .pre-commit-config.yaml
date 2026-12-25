@@ -90,9 +90,9 @@ repos:
 
       - id: verify-biome
         name: biome check verify runner
-        entry: bunx biome check packages/verify ops/verify
+        entry: bunx biome check packages/verify packages/tokens ops/verify
         language: unsupported
-        files: ^(packages/verify/|ops/verify/|frontend/biome\.json$)
+        files: ^(packages/(verify|tokens)/|ops/verify/|frontend/biome\.json$)
         pass_filenames: false
 
       - id: verify-runner
@@ -100,6 +100,13 @@ repos:
         entry: bash -c 'cd packages/verify && bun test src && bunx tsc --noEmit -p .'
         language: unsupported
         files: ^(packages/verify/|ops/verify/|verify$|framework\.yml$|\.tool-versions$)
+        pass_filenames: false
+
+      - id: design-tokens
+        name: design token outputs, contrast, and types
+        entry: bash -c 'cd packages/tokens && bun test src && bunx tsc --noEmit -p .'
+        language: unsupported
+        files: ^(packages/tokens/|frontend/src/tokens\.css$|mobile/src/ui/tokens\.native\.ts$)
         pass_filenames: false
 
       - id: zizmor

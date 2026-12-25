@@ -75,6 +75,14 @@
         "@types/react-dom": "^19.3.0",
       },
     },
+    "packages/tokens": {
+      "name": "@framework/tokens",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "1.3.12",
+        "typescript": "6.0.3",
+      },
+    },
     "packages/verify": {
       "name": "@framework/verify",
       "version": "0.0.0",
@@ -202,6 +210,8 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.6", "", { "dependencies": { "@floating-ui/dom": "^1.7.4" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-4JX6rEatQEvlmgU80wZyq9RT96HZJa88q8hp0pBd+LrczeDI4o6uA2M+uvxngVHo4Ihr8uibXxH6+70zhAFrVw=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.10", "", {}, "sha512-aGTxbpbg8/b5JfU1HXSrbH3wXZuLPJcNEcZQFMxLs3oSzgtVu6nFPkbbGGUvBcUjKV2YyB9Wxxabo+HEH9tcRQ=="],
+
+    "@framework/tokens": ["@framework/tokens@workspace:packages/tokens"],
 
     "@framework/verify": ["@framework/verify@workspace:packages/verify"],
 
