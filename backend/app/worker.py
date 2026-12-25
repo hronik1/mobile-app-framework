@@ -12,11 +12,12 @@ from types import FrameType
 
 from app.core.config import settings
 from app.core.db import engine
-from app.observability import configure_logging, setup
+from app.observability import configure_logging, instrument_engine, setup
+from app.outbox.metrics import register_outbox_gauges
 from app.outbox.scheduler import Scheduler
 from app.outbox.worker import Worker, WorkerConfig
 
-HANDLER_MODULES = ("app.resources",)
+HANDLER_MODULES = ("app.resources", "app.resources.item.events")
 
 
 def load_handlers() -> None:
@@ -42,6 +43,8 @@ def main() -> None:
         poll_interval=settings.WORKER_POLL_INTERVAL,
     )
     worker = Worker(engine, config)
+    instrument_engine(engine)
+    register_outbox_gauges(engine, config.queues)
     install_signals(worker)
     scheduler = threading.Thread(
         target=Scheduler(engine).run,

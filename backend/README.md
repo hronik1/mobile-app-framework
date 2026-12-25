@@ -113,6 +113,10 @@ The backend and the worker write one JSON object per line to stdout, with `trace
 
 Each response has an `X-Request-ID` header. The backend reuses the one you send if it is at most 128 characters of letters, digits, `.`, `_`, or `-`.
 
+A trace covers the request, the outbox insert, and the handler: `publish()` stores the `traceparent` on the row. Creating an item publishes `item.created` as the example.
+
+The backend records request count, errors, and duration per route (`http.server.duration`) and pool connections in use. The worker records `outbox.lag`, `outbox.dead_letters`, and `outbox.handler.duration`. Every worker replica reports the same lag and dead-letter values, so aggregate them with max.
+
 Traces and metrics are recorded always and leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#logs-metrics-and-traces-with-opentelemetry).
 
 ## Email Templates

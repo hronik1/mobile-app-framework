@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from sqlalchemy import Engine
 from sqlmodel import Session
 
@@ -84,7 +85,7 @@ class Worker:
             renewer.join(timeout=5)
 
     def maintain(self, retention: bool = False) -> None:
-        with Session(self.engine) as session:
+        with suppress_instrumentation(), Session(self.engine) as session:
             reap_expired(session)
             if retention:
                 delete_done_events(session)
@@ -96,7 +97,7 @@ class Worker:
             excluded = self._types_at_cap()
         if free <= 0:
             return []
-        with Session(self.engine) as session:
+        with suppress_instrumentation(), Session(self.engine) as session:
             claimed = claim(
                 session, self.config.queues, free, self.config.lease, excluded
             )
@@ -131,7 +132,7 @@ class Worker:
     def _release(self, events: list[ClaimedEvent]) -> None:
         from sqlalchemy import text
 
-        with Session(self.engine) as session:
+        with suppress_instrumentation(), Session(self.engine) as session:
             for event in events:
                 session.connection().execute(
                     text(
@@ -164,7 +165,7 @@ class Worker:
             return self._renew_locked(state)
 
     def _renew_locked(self, state: _InFlight) -> ClaimedEvent | None:
-        with Session(self.engine) as session:
+        with suppress_instrumentation(), Session(self.engine) as session:
             locked_until = renew_lease(session, state.event, self.config.lease)
             session.commit()
         if locked_until is None:

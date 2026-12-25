@@ -2,6 +2,8 @@ import uuid
 
 from sqlmodel import Session
 
+from app.outbox import Event, publish
+from app.resources.item.events import ITEM_CREATED
 from app.resources.item.models import Item
 from app.resources.item.repo import ItemRepository
 from app.resources.item.schemas import ItemCreate, ItemUpdate
@@ -25,6 +27,7 @@ class ItemService:
 
     def create(self, data: ItemCreate, owner: User) -> Item:
         item = self.repo.create(data, owner_id=owner.id)
+        publish(self.session, Event(ITEM_CREATED.name, {"item_id": str(item.id)}))
         self.session.commit()
         self.session.refresh(item)
         return item
