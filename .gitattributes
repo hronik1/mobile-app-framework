@@ -7,3 +7,4 @@ uv.lock linguist-generated=true
 bun.lock linguist-generated=true
 ops/verify/contracts/openapi.json linguist-generated=true
 frontend/src/routeTree.gen.ts linguist-generated=true
+ops/verify/workflow-histories/*.json linguist-generated=true

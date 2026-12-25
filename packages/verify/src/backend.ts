@@ -3,6 +3,7 @@ import { Stack } from "./compose";
 import { parseJunit } from "./junit";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
+import { workflowTestMounts } from "./temporal";
 
 const COVERAGE_GATE_MISSED = /Required test coverage of \d+% not reached/;
 
@@ -29,6 +30,7 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
 			"-v",
 			`${ctx.root}/ops/deploy/flags:/app/ops/deploy/flags:ro`,
+			...workflowTestMounts(ctx.root),
 			"-v",
 			`${testDbEnv}:/app/.verify-test-db.env:ro`,
 			"-v",
