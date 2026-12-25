@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from psycopg import sql
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
@@ -19,6 +20,7 @@ from sqlmodel import Session
 
 from app.api.deps import get_db
 from app.core.config import settings
+from app.core.db import engine as app_engine
 from app.core.db import init_db
 from app.db.provision import (
     MIGRATOR,
@@ -128,6 +130,20 @@ def worker_engine(worker_id: str) -> Generator[Engine]:
     yield engine
     engine.dispose()
     _drop_database(name)
+
+
+@pytest.fixture
+def traced_engine(worker_engine: Engine) -> Generator[Engine]:
+    """Query spans for the test database, then back to the app engine.
+
+    Request it before `client` or `db`, so their connections are traced.
+    """
+    instrumentor = SQLAlchemyInstrumentor()
+    instrumentor.uninstrument()
+    instrumentor.instrument(engine=worker_engine)
+    yield worker_engine
+    instrumentor.uninstrument()
+    instrumentor.instrument(engine=app_engine)
 
 
 def _truncate(database: str) -> None:

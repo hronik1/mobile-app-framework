@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
+    # Base URL of the OpenTelemetry Collector (OTLP/HTTP). Unset exports nothing.
+    OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
+    OTEL_SERVICE_NAME: str | None = None
     DATABASE_URL: PostgresDsn
 
     @field_validator("DATABASE_URL", mode="before")

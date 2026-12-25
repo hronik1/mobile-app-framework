@@ -6,13 +6,13 @@ See docs/rfcs/0001/b-async-and-workflows.md#worker-loop.
 """
 
 import importlib
-import logging
 import signal
 import threading
 from types import FrameType
 
 from app.core.config import settings
 from app.core.db import engine
+from app.observability import configure_logging, setup
 from app.outbox.scheduler import Scheduler
 from app.outbox.worker import Worker, WorkerConfig
 
@@ -33,7 +33,8 @@ def install_signals(worker: Worker) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
+    setup("worker")
     load_handlers()
     config = WorkerConfig(
         queues=tuple(q.strip() for q in settings.WORKER_QUEUES.split(",") if q.strip()),

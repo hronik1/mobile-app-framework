@@ -107,6 +107,14 @@ $ alembic upgrade head
 
 If you don't want to start with the default models and want to remove them / modify them, from the beginning, without having any previous revision, you can remove the revision files (`.py` Python files) under `./backend/app/alembic/versions/`. And then create a first migration as described above.
 
+## Observability
+
+The backend and the worker write one JSON object per line to stdout, with `trace_id`, `span_id`, and `request_id`. Exception messages are left out, because they can carry row values. The exception type and stack stay. Exported spans keep the exception type and drop its message and stack.
+
+Each response has an `X-Request-ID` header. The backend reuses the one you send if it is at most 128 characters of letters, digits, `.`, `_`, or `-`.
+
+Traces and metrics are recorded always and leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#logs-metrics-and-traces-with-opentelemetry).
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).
