@@ -20,6 +20,8 @@ Arguments after `--` go to the layer. Today only `backend` uses them, and passes
 | `api` | Starts the compose stack, including the `prestart` migration service, then runs `bun test ops/verify/api`. The checks drive the generated client against the live API, including a flag value that flagd serves and the 426 for an old app version. | Docker, 1 GB RAM |
 | `async` | Runs `backend/tests/outbox` against Postgres while two `worker` replicas run, and fails if a replica stops or restarts. With observability on, it also starts the backend and an OpenTelemetry Collector, creates an item, and asserts that one trace holds the request span, the outbox insert, and the worker handler span. The export is in `verify-out/async-traces.jsonl`. With `async: outbox+workflows`, it also runs `backend/tests/workflows` on the Temporal time-skipping test server, including a replay of the histories in `ops/verify/workflow-histories/`. The first run downloads that server into `verify-out/tools/temporal/`. It does not use the compose `temporal` service. | Docker, 2 GB RAM |
 
+`bun ops/verify/mobile-web.ts` is not a layer yet. [The mobile README](../../mobile/README.md#tests) describes it.
+
 Every other layer exits 2 with `not built yet (PR <n>)`, where `<n>` is its row in the RFC PR stack. A layer of a feature that `framework.yml` turns off prints `SKIP` and does not change the exit code.
 
 ## Isolation
