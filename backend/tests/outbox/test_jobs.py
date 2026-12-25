@@ -1,10 +1,12 @@
 """Jobs without a domain write: standalone, delayed, and deduplicated."""
 
 import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlmodel import Session
 
 from app.outbox import Event, handler, publish
@@ -84,3 +86,28 @@ def test_concurrent_publishes_of_one_key_insert_one_row(worker_engine: Engine) -
     assert first is not None
     assert second == [None]
     assert count(worker_engine, OutboxEvent) == 1
+
+
+def test_racing_publishes_of_one_event_do_not_raise(worker_engine: Engine) -> None:
+    # The primary-key collision needs both inserts in flight at once, which only
+    # happens in some rounds. Without the fix it fails a few percent of them.
+    rounds = 300
+    barrier = threading.Barrier(2, timeout=10)
+
+    def publish_once(event: Event, key: str) -> uuid.UUID | None:
+        with Session(worker_engine) as session:
+            session.connection()
+            barrier.wait()
+            published = publish(session, event, dedupe_key=key)
+            assert session.connection().execute(text("SELECT 1")).scalar_one() == 1
+            session.commit()
+            return published
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for n in range(rounds):
+            event = Event(type="job", id=uuid.uuid4())
+            racers = [pool.submit(publish_once, event, f"job:{n}") for _ in range(2)]
+            results = [racer.result(timeout=30) for racer in racers]
+            assert sorted(results, key=str) == sorted([event.id, None], key=str)
+
+    assert count(worker_engine, OutboxEvent) == rounds

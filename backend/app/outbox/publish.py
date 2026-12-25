@@ -27,9 +27,10 @@ def publish(
     commit or roll back together. A job needs no domain write. Does not commit.
     `event.available_at` in the future delays delivery.
 
-    Returns the event id, or None if a row with `dedupe_key` already exists, in
-    which case nothing is inserted and the transaction stays usable. A key is
-    free again once its row is deleted (retention or dead-lettering).
+    Returns the event id. With a `dedupe_key`, returns None if the key or the
+    event id already exists, in which case nothing is inserted and the
+    transaction stays usable. A key is free again once its row is deleted
+    (retention or dead-lettering). Without a key, a reused id raises.
     """
     values: dict[str, Any] = {
         "id": event.id or uuid.uuid4(),
@@ -41,14 +42,15 @@ def publish(
     }
     if event.available_at is not None:
         values["available_at"] = event.available_at
-    statement = (
-        insert(OutboxEvent)
-        .values(values)
-        .on_conflict_do_nothing(index_elements=["dedupe_key"])
-        .returning(col(OutboxEvent.id))
-    )
+    statement = insert(OutboxEvent).values(values)
+    if dedupe_key is not None:
+        # No conflict target: concurrent publishes of one event can collide on
+        # the primary key before they reach the dedupe_key index.
+        statement = statement.on_conflict_do_nothing()
     session.flush()
     inserted: uuid.UUID | None = (
-        session.connection().execute(statement).scalar_one_or_none()
+        session.connection()
+        .execute(statement.returning(col(OutboxEvent.id)))
+        .scalar_one_or_none()
     )
     return inserted
