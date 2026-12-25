@@ -30,6 +30,9 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			// The image already holds the app code. Tests are not in the image.
 			"-v",
 			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
+			// A test compares the flags file with the registry.
+			"-v",
+			`${ctx.root}/ops/deploy/flags:/app/ops/deploy/flags:ro`,
 			"-v",
 			`${testDbEnv}:/app/.verify-test-db.env:ro`,
 			"-v",

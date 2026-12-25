@@ -1,0 +1,19 @@
+{
+	"$schema": "https://flagd.dev/schema/v0/flags.json",
+	"flags": {
+		"welcome_banner": {
+			"state": "ENABLED",
+			"variants": {
+				"anonymous": "Welcome from flagd",
+				"signed_in": "Welcome back"
+			},
+			"defaultVariant": "anonymous",
+			"targeting": { "if": [{ "var": "user_id" }, "signed_in", null] }
+		},
+		"internal_example": {
+			"state": "ENABLED",
+			"variants": { "on": true, "off": false },
+			"defaultVariant": "off"
+		}
+	}
+}

@@ -17,6 +17,8 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_TLS: "false"
+      # ops/verify/api/meta.test.ts sends older and newer app versions.
+      MIN_SUPPORTED_APP_VERSION: "1.0.0"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${VERIFY_OTEL:+http://otel-collector:4318}
   mailpit:
     image: axllent/mailpit

@@ -121,7 +121,7 @@ Traces and metrics are recorded always and leave the process only when `OTEL_EXP
 
 ## Feature Flags
 
-Declare each flag in `backend/app/flags/registry.py`, then read it with `evaluate(flag, context)`. A flag is private unless you set `public=True`. Only the API process connects a flag provider, so code in the outbox worker gets defaults.
+Declare each flag in `backend/app/flags/registry.py` and `ops/deploy/flags/flags.json`, then read it with `evaluate(flag, context)`. A flag is private unless you set `public=True`. Only the API process connects a flag provider, so code in the outbox worker gets defaults.
 
 In a test, set values with the `flags` fixture:
 

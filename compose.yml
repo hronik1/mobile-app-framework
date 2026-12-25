@@ -10,6 +10,7 @@ x-backend-env: &backend-env
   DATABASE_URL: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:?Variable not set}@db:5432/app
   SENTRY_DSN: ${SENTRY_DSN:-}
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  MIN_SUPPORTED_APP_VERSION: ${MIN_SUPPORTED_APP_VERSION:-0.0.0}
 
 services:
 
@@ -109,7 +110,14 @@ services:
         restart: true
       prestart:
         condition: service_completed_successfully
-    environment: *backend-env
+      flagd:
+        condition: service_started
+    environment:
+      <<: *backend-env
+      # Only the API process evaluates flags.
+      FLAGS_PROVIDER: flagd
+      FLAGD_HOST: flagd
+      FLAGD_PORT: "8015"
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/utils/health-check/"]
@@ -130,6 +138,15 @@ services:
       # Route HTTP traffic for this domain
       - traefik.http.routers.backend-http.rule=Host(`${DOMAIN:-localhost}`)
       - traefik.http.routers.backend-http.entrypoints=http
+
+  # Feature flags: see development.md#feature-flags. The directory is mounted,
+  # not the file, so flagd sees an edit that replaces the file.
+  flagd:
+    image: ghcr.io/open-feature/flagd:v0.20.0@sha256:be9182385b650dbfed23502de60c3d6f0081cfa982ec0b25b59e82b13e7bcf61
+    restart: unless-stopped
+    command: start --uri file:/etc/flagd/flags.json
+    volumes:
+      - ./ops/deploy/flags:/etc/flagd:ro
 
   # Telemetry, off by default: see development.md#observability.
   otel-collector:
