@@ -35,3 +35,27 @@ jobs:
           path: verify-out
           include-hidden-files: true
           retention-days: 14
+
+  mobile-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun ci
+        working-directory: mobile
+      - run: bunx playwright install --with-deps chromium
+        working-directory: mobile
+      - run: bun ops/verify/mobile-web.ts
+      - name: Upload verify-out
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: verify-out-mobile-web
+          path: verify-out
+          include-hidden-files: true
+          retention-days: 14

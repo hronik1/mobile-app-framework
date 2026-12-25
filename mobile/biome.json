@@ -7,7 +7,9 @@
       "!**/dist",
       "!**/.expo",
       "!**/node_modules",
-      "!**/openapi.json"
+      "!**/openapi.json",
+      "!**/test-results",
+      "!**/playwright-report"
     ]
   },
   "assist": {
