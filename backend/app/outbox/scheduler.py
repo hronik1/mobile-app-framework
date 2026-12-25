@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from sqlalchemy import Connection, Engine, text
 from sqlmodel import Session
 
@@ -54,7 +55,9 @@ class Scheduler:
         try:
             while not stop.is_set():
                 try:
-                    self.tick()
+                    # Ticks run all the time and belong to no request.
+                    with suppress_instrumentation():
+                        self.tick()
                 except Exception:
                     logger.exception("scheduler tick failed")
                     self.close()

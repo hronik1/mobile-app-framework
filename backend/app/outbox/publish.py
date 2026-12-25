@@ -4,6 +4,7 @@ from typing import Any, overload
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col
 
+from app.observability.propagation import current_traceparent
 from app.outbox.models import OutboxEvent
 from app.outbox.registry import Event, settings_for
 
@@ -27,6 +28,9 @@ def publish(
     commit or roll back together. A job needs no domain write. Does not commit.
     `event.available_at` in the future delays delivery.
 
+    Without `event.traceparent`, the row gets the active trace context, so the
+    handler span joins the publisher's trace.
+
     Returns the event id. With a `dedupe_key`, returns None if the key or the
     event id already exists, in which case nothing is inserted and the
     transaction stays usable. A key is free again once its row is deleted
@@ -38,7 +42,7 @@ def publish(
         "queue": settings_for(event.type).queue,
         "payload": event.payload,
         "dedupe_key": dedupe_key,
-        "traceparent": event.traceparent,
+        "traceparent": event.traceparent or current_traceparent(),
     }
     if event.available_at is not None:
         values["available_at"] = event.available_at
