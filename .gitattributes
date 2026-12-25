@@ -3,6 +3,7 @@
 
 # Pure generated files. The PR-size check skips them, see docs/rfcs/0001/d-verification-and-ci.md#pr-hygiene.
 frontend/src/client/** linguist-generated=true
+mobile/src/client/** linguist-generated=true
 uv.lock linguist-generated=true
 bun.lock linguist-generated=true
 ops/verify/contracts/openapi.json linguist-generated=true

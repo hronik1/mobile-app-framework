@@ -40,6 +40,9 @@ jobs:
         run: uv sync --all-packages
       - name: Install frontend dependencies
         run: bun ci
+      - name: Install mobile dependencies
+        run: bun ci
+        working-directory: mobile
       - name: Run prek - pre-commit
         id: precommit
         run: uv run prek run --from-ref origin/${GITHUB_BASE_REF} --to-ref HEAD --show-diff-on-failure
