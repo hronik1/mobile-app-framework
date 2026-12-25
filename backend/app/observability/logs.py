@@ -1,21 +1,15 @@
-"""One JSON object per line on stdout.
-
-Exception messages are left out because they can carry row values or request
-data. The type and the stack stay.
-"""
-
 import json
 import logging
 import sys
 import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import TextIO
 
 from opentelemetry import trace
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
-# The only `extra=` keys that reach the output.
 EXTRA_FIELDS = ("method", "route", "status_code", "duration_ms")
 
 
@@ -40,17 +34,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str)
 
 
-class _JsonStdoutHandler(logging.StreamHandler):  # type: ignore[type-arg]
+class _JsonStdoutHandler(logging.StreamHandler[TextIO]):
     def __init__(self) -> None:
         super().__init__(sys.stdout)
         self.setFormatter(JsonFormatter())
 
 
 def configure_logging() -> None:
-    """Send the root logger and the server loggers to stdout as JSON."""
     root = logging.getLogger()
     for existing in root.handlers[:]:
-        # Plain `basicConfig` handlers. Subclasses, such as test capture, stay.
         if type(existing) is logging.StreamHandler:
             root.removeHandler(existing)
     if not any(isinstance(h, _JsonStdoutHandler) for h in root.handlers):
@@ -60,8 +52,7 @@ def configure_logging() -> None:
         server = logging.getLogger(name)
         server.handlers.clear()
         server.propagate = True
-    # httpx logs every request URL at INFO.
+    # external: httpx logs every request URL at INFO.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    # It logs raw paths, which can hold email addresses.
-    # RequestContextMiddleware logs the route template instead.
+    # external: uvicorn.access logs raw paths, which can hold email addresses.
     logging.getLogger("uvicorn.access").disabled = True

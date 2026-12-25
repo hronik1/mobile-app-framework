@@ -7,8 +7,6 @@ from app.core.versions import parse_version
 
 APP_VERSION_HEADER = "X-App-Version"
 
-# An old app must still learn the minimum version, and probes and docs must
-# answer whatever the header says.
 EXEMPT_PATHS = frozenset(
     {
         f"{settings.API_V1_STR}/meta",
@@ -24,20 +22,11 @@ EXEMPT_PATHS = frozenset(
 
 
 class MinAppVersionMiddleware:
-    """Return 426 to an app older than `MIN_SUPPORTED_APP_VERSION`.
-
-    This asks an old client to update. It is not a security control: a request
-    with no version, or with one that does not parse, passes through, so the web
-    client, scripts, and a client with a broken header keep working.
-    """
-
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and self._too_old(scope):
-            # No Upgrade header: it names a protocol, not an app version, and
-            # HTTP/2 does not allow it.
             response = JSONResponse(
                 {
                     "detail": "App version is no longer supported. Please update.",

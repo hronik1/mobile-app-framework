@@ -40,12 +40,6 @@ class _InFlight:
 
 
 class Worker:
-    """Polls the outbox and runs handlers on a thread pool.
-
-    `concurrency` caps handler threads in this process. A type's
-    `concurrency` setting caps in-flight events of that type here.
-    """
-
     def __init__(self, engine: Engine, config: WorkerConfig | None = None) -> None:
         self.engine = engine
         self.config = config or WorkerConfig()
@@ -58,7 +52,6 @@ class Worker:
         self.stop_event.set()
 
     def run(self) -> None:
-        """Run until `stop()` or a stop signal. Finishes in-flight handlers before returning."""
         pool = ThreadPoolExecutor(
             max_workers=self.config.concurrency, thread_name_prefix="outbox"
         )

@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Flag environment-, deployment-, or repo-state-dependent literals outside config.
-
-Scans backend/app, backend/scripts, packages/verify/src, and ops/verify, skipping
-config and declarative files (settings modules, alembic.ini, compose, .env*,
-framework.yml, migrations), tests, and linguist-generated=true files. Categories:
-credential, identity, endpoint (literal URL, host:port, database or bucket name),
-revision (12-hex Alembic revision or 40-hex commit). Exit 1 on any finding.
-"""
 
 import ast
 import re
@@ -29,7 +21,6 @@ SECRET_NAME = re.compile(
 NOT_SECRET_NAME = re.compile(
     r"(_env|env_|_var|_name|_file|_path|_header|_type|expire)", re.IGNORECASE
 )
-# The template's documented "replace me" marker, rejected by settings outside development.
 PLACEHOLDERS = {"changethis"}
 ENV_VAR_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 IDENTITY_KEYS = {"username", "user"}
@@ -51,7 +42,6 @@ HOST_PORT = re.compile(
     r"|[a-z0-9-]+(?:\.[a-z0-9-]+)+):\d{2,5}(?:$|[/\s])",
     re.IGNORECASE,
 )
-# GitHub release assets pinned by version and sha256 are dependency pins, not endpoints.
 PINNED_RELEASE = re.compile(r"(?i)https://github\.com/[^/]+/[^/]+/releases/download/")
 REVISION = re.compile(r"^(?:[0-9a-f]{12}|[0-9a-f]{40})$")
 
@@ -182,7 +172,6 @@ SHELL_ASSIGN = re.compile(
 
 
 def strip_comments(text: str, suffix: str) -> str:
-    """Drop comments. A // right after : belongs to a URL, not a comment."""
     if suffix == ".sh":
         return re.sub(r"(?m)(^|\s)#.*$", "", text)
     text = re.sub(

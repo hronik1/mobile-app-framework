@@ -19,7 +19,6 @@ TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 TRACEPARENT = f"00-{TRACE_ID}-1111111111111111-01"
 EMAIL = "nobody@example.com"
 RECOVERY = f"{settings.API_V1_STR}/password-recovery/{EMAIL}"
-# The duration metric has the route without the /api/v1 mount prefix.
 METRIC_ROUTE = "/password-recovery/{email}"
 
 
@@ -116,7 +115,6 @@ def test_a_request_cancelled_before_the_response_hides_its_url() -> None:
     spans = span_exporter()
     tracer = trace.get_tracer(__name__)
 
-    # The attributes the instrumentation puts on a server span at its start.
     with tracer.start_as_current_span(
         "server", attributes={"http.target": RECOVERY, "http.url": RECOVERY}
     ):

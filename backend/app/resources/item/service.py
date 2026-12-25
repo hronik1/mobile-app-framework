@@ -11,8 +11,6 @@ from app.resources.user.models import User
 
 
 class ItemService:
-    """Item use cases. The only place that commits item writes."""
-
     def __init__(self, session: Session) -> None:
         self.session = session
         self.repo = ItemRepository(session)

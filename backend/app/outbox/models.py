@@ -16,8 +16,6 @@ def _now() -> Any:
 
 
 class OutboxEvent(SQLModel, table=True):
-    """One outbox row. See docs/rfcs/0001/b-async-and-workflows.md#tables."""
-
     __tablename__ = "outbox"
     __table_args__ = (
         Index(

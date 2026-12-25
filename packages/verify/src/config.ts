@@ -32,7 +32,6 @@ function pick<const C extends readonly string[]>(features: Record<string, unknow
 	return hit;
 }
 
-/** Parse the parsed YAML of framework.yml. Throws SetupError on any unknown or missing key. */
 export function parseFeatures(raw: unknown): Features {
 	if (!isRecord(raw) || !isRecord(raw.features)) {
 		throw new SetupError("framework.yml: expected a top-level `features` map");

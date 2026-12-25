@@ -1,5 +1,3 @@
-"""The flags file that flagd serves must match the registry in the code."""
-
 import json
 from collections.abc import Generator
 from pathlib import Path
@@ -19,7 +17,6 @@ DEFINITIONS: dict[str, Any] = json.loads(FLAGS_FILE.read_text())["flags"]
 
 @pytest.fixture
 def flags_file() -> Generator[None]:
-    """flagd's own evaluator, reading the file without a server."""
     api.set_provider_and_wait(
         FlagdProvider(
             resolver_type=ResolverType.FILE,
@@ -36,7 +33,6 @@ def test_the_file_and_the_registry_declare_the_same_flags() -> None:
 
 @pytest.mark.parametrize("flag", FLAGS, ids=lambda flag: flag.key)
 def test_every_variant_has_the_declared_type(flag: Flag[Any]) -> None:
-    # JSON has one number type, so a float flag can hold 1.
     allowed = (int, float) if type(flag.default) is float else (type(flag.default),)
     for name, value in DEFINITIONS[flag.key]["variants"].items():
         assert type(value) in allowed, f"{flag.key} variant {name}"

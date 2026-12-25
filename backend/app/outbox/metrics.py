@@ -10,14 +10,8 @@ from app.outbox.models import OutboxDeadLetter, OutboxEvent
 
 
 def register_outbox_gauges(engine: Engine, queues: Sequence[str]) -> None:
-    """Outbox lag per queue and the dead-letter count. Call once per process.
-
-    Both are read from the database, so every worker replica reports the same
-    values. Aggregate them with max, not sum.
-    """
 
     def lag(_options: CallbackOptions) -> list[Observation]:
-        # Time since the oldest pending row became due. Delayed jobs do not count.
         age = func.extract("epoch", func.now() - func.min(OutboxEvent.available_at))
         statement = (
             select(col(OutboxEvent.queue), age)

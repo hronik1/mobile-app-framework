@@ -1,9 +1,3 @@
-"""Database roles and migration timeouts.
-
-See docs/rfcs/0001/j-security.md and
-docs/rfcs/0001/a-backend-and-data.md#postgres-locks.
-"""
-
 import os
 import shutil
 import subprocess
@@ -99,7 +93,6 @@ def test_migrations_set_timeouts_offline() -> None:
 def test_migration_stops_waiting_for_a_lock(
     worker_engine: Engine, tmp_path: Path
 ) -> None:
-    """A migration blocked by another transaction fails on lock_timeout."""
     database = str(worker_engine.url.database)
     versions = tmp_path / "versions"
     shutil.copytree(BACKEND_DIR / "app" / "alembic" / "versions", versions)
@@ -110,8 +103,6 @@ def test_migration_stops_waiting_for_a_lock(
         .read_text()
         .replace("script_location = app/alembic", f"script_location = {tmp_path}")
     )
-    # Ask the copied script directory for its head, in a subprocess so this
-    # coverage run does not import the migration files.
     heads = subprocess.run(
         ["alembic", "-c", str(tmp_path / "alembic.ini"), "heads"],
         cwd=BACKEND_DIR,

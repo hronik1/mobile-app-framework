@@ -5,7 +5,6 @@ from app.resources.user import repo as user_repo
 from app.resources.user.models import User
 from app.resources.user.schemas import UserCreate
 
-# Parameters stay out of error messages and logs.
 engine = create_engine(
     str(settings.DATABASE_URL), pool_pre_ping=True, hide_parameters=True
 )

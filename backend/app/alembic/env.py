@@ -4,8 +4,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
-import app.resources  # noqa: F401
-from app.outbox import models as outbox_models  # noqa: F401
+import app.resources
+from app.outbox import models as outbox_models
 from app.core.config import settings
 from app.db.provision import MIGRATOR, ProvisionSettings, role_url
 
@@ -19,9 +19,6 @@ target_metadata = SQLModel.metadata
 
 
 def get_url():
-    # Migrations run as app_migrator, which owns the schema. The app itself
-    # connects as app_runtime. Fall back to DATABASE_URL when no migrator
-    # password is configured.
     migrator_password = ProvisionSettings().APP_MIGRATOR_PASSWORD
     if migrator_password:
         return role_url(
@@ -31,28 +28,12 @@ def get_url():
 
 
 def set_migration_timeouts() -> None:
-    # A migration that waits behind a long transaction fails instead of
-    # queueing a lock that blocks all traffic. Session-level SET, not SET
-    # LOCAL, so the timeouts also hold inside autocommit blocks such as
-    # CREATE INDEX CONCURRENTLY. Each Alembic run uses its own NullPool
-    # connection, which is closed afterwards. See
-    # docs/rfcs/0001/a-backend-and-data.md#postgres-locks
+    # external: SET LOCAL does not reach autocommit blocks such as CREATE INDEX CONCURRENTLY.
     context.execute("SET lock_timeout = '5s'")
     context.execute("SET statement_timeout = '60s'")
 
 
 def run_migrations_offline():
-    """Run migrations in 'offline' mode.
-
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
-
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
     url = get_url()
     context.configure(
         url=url, target_metadata=target_metadata, literal_binds=True, compare_type=True
@@ -64,12 +45,6 @@ def run_migrations_offline():
 
 
 def run_migrations_online():
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
     configuration = config.get_section(config.config_ini_section)
     assert configuration is not None
     configuration["sqlalchemy.url"] = get_url()

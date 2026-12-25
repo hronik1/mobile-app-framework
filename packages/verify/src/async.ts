@@ -8,13 +8,6 @@ import { checkWorkersAfter, checkWorkersBefore, inspectWorkers } from "./workers
 
 const TRACE_TIMEOUT_MS = 30_000;
 
-/**
- * Outbox behavior tests (backend/tests/outbox) against a private Postgres, with
- * the compose `worker` service running two replicas beside them. With
- * observability on, one API request must also produce a single trace in the
- * collector that reaches a worker handler.
- * See docs/rfcs/0001/d-verification-and-ci.md, layer `async`.
- */
 export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	const testDbEnv = `${ctx.root}/verify-out/async-test-db.env`;
 	const out = `${ctx.root}/verify-out`;
@@ -27,9 +20,7 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	rmSync(junit, { force: true });
 	if (traced) {
 		Object.assign(stack.env, {
-			// Also set for teardown, so `down` removes the profiled collector.
 			COMPOSE_PROFILES: "observability",
-			// ops/verify/compose.yml then points backend and worker at the collector.
 			VERIFY_OTEL: "1",
 			VERIFY_OTEL_DIR: traceDir,
 			VERIFY_USER: uid,
@@ -58,7 +49,6 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 			"COVERAGE_FILE=/tmp/.coverage",
 			"-e",
 			"PYTHONDONTWRITEBYTECODE=1",
-			// Tests read spans and metrics in memory.
 			"-e",
 			"OTEL_EXPORTER_OTLP_ENDPOINT=",
 			"backend",
@@ -83,7 +73,6 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 					timeoutMs: TRACE_TIMEOUT_MS,
 				})
 			: [];
-		// Last, so that a worker that dies while handling the traced event is caught.
 		const workerProblems = [...beforeProblems, ...checkWorkersAfter(workersBefore, await inspectWorkers((args) => stack.compose(args)))];
 		const stackChecks = [workerProblems, ...(traced ? [traceProblems] : [])];
 		const total = counts.total + stackChecks.length;

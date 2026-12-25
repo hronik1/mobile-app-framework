@@ -20,13 +20,10 @@ const searchOn: Gate = { feature: "search", enabled: (f) => f.search !== "none" 
 const llmOn: Gate = { feature: "llm", enabled: (f) => f.llm !== "none" };
 const webOn: Gate = { feature: "web", enabled: (f) => f.web };
 
-// Measured peaks on an 8-core x86_64 box, rounded up. backend: 1.7 GB, mostly
-// 8 xdist workers, so it grows with cores. api: 0.6 GB. See ops/verify/README.md.
 const BACKEND_MEMORY_MB = 2048;
 const API_MEMORY_MB = 1024;
 const MIGRATIONS_MEMORY_MB = 1024;
 
-/** Every layer in the order `./verify all` runs them. PR numbers are rows of the RFC 0001 PR stack. */
 export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },
 	migrations: { status: "built", minMemoryMb: MIGRATIONS_MEMORY_MB, run: migrations },
@@ -52,12 +49,10 @@ export function isLayerName(name: string): name is LayerName {
 	return Object.hasOwn(LAYERS, name);
 }
 
-/** Layers that `./verify all` runs: every layer except the eval suite. */
 export const ALL: LayerName[] = Object.keys(LAYERS).filter((name): name is LayerName => isLayerName(name) && name !== "llm-eval");
 
 export type Plan = { kind: "run"; run: (ctx: LayerContext) => Promise<Outcome> } | { kind: "done"; outcome: Outcome };
 
-/** Decide what a layer does on this box before anything runs. */
 export function plan(name: LayerName, features: Features, availableMb: number): Plan {
 	const layer: Layer = LAYERS[name];
 	if (layer.gate && !layer.gate.enabled(features)) {

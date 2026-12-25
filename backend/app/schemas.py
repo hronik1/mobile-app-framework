@@ -12,7 +12,6 @@ class Message(SQLModel):
 class MetaPublic(SQLModel):
     api_version: str
     min_supported_app_version: str
-    # Public flags only, evaluated for this caller.
     flags: dict[str, FlagValue]
 
 
@@ -22,8 +21,6 @@ class Token(SQLModel):
 
 
 class TokenPayload(SQLModel):
-    # A UUID, so that another token signed with SECRET_KEY, such as a password
-    # reset token whose sub is an email, is refused before the user lookup.
     sub: uuid.UUID
 
 

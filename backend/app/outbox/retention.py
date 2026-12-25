@@ -9,10 +9,6 @@ DONE_RETENTION = timedelta(days=7)
 
 
 def delete_done_events(session: Session, retention: timedelta = DONE_RETENTION) -> int:
-    """Delete done outbox rows older than `retention`, with their processed_event rows.
-
-    Pending, processing, and dead-lettered rows stay. Does not commit.
-    """
     old_done = select(col(OutboxEvent.id)).where(
         col(OutboxEvent.status) == "done",
         col(OutboxEvent.created_at) < func.now() - retention,

@@ -38,11 +38,6 @@ class Outcome:
 def run_handler(
     engine: Engine, claimed: ClaimedEvent, target: Handler, timeout: float
 ) -> Exception | None:
-    """Run one handler in a span under the trace that published the event.
-
-    A failure marks the span with the exception type. The message stays out,
-    because it can carry row values.
-    """
     labels = {"event.type": claimed.type, "handler": target.name}
     started = time.perf_counter()
     with tracer.start_as_current_span(
@@ -73,16 +68,8 @@ def run_handler(
 def _call_handler(
     engine: Engine, claimed: ClaimedEvent, target: Handler, timeout: float
 ) -> Exception | None:
-    """Run one handler unless it already processed this event.
-
-    The handler's database writes and its processed_event row commit together.
-    Returns the failure, or None on success or when the handler was skipped.
-    A handler that exceeds `timeout` fails, but its thread cannot be killed
-    and may still finish later.
-    """
     failure: list[Exception] = []
 
-    # A new thread starts with an empty context, so hand it the handler span.
     span_context = otel_context.get_current()
 
     def call() -> None:
@@ -123,7 +110,6 @@ def deliver(
     claimed: ClaimedEvent,
     renew: Callable[[ClaimedEvent], ClaimedEvent | None] | None = None,
 ) -> Outcome:
-    """Run every handler of a claimed event, then mark it done, retry, or dead."""
     settings = settings_for(claimed.type)
     handlers = handlers_for(claimed.type)
     failure: Exception | None = None

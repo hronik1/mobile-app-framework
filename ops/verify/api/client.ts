@@ -1,4 +1,3 @@
-// Points the web client that scripts/generate-client.sh writes at the stack under test.
 import { client } from "../../../frontend/src/client/client.gen";
 import { LoginService, UsersService } from "../../../frontend/src/client/sdk.gen";
 

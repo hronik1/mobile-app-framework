@@ -1,5 +1,3 @@
-"""A handler's database error quotes row values. They must not reach spans."""
-
 import pytest
 from sqlalchemy import Engine
 from sqlmodel import Session
@@ -34,6 +32,5 @@ def test_a_failing_handler_query_keeps_the_email_out_of_spans(
 
     outcome = deliver(traced_engine, claimed)
 
-    # The database error does quote the address, so the spans had it to leak.
     assert outcome.error and EMAIL in outcome.error
     assert_errors_without(spans, EMAIL)

@@ -9,14 +9,6 @@ from app.resources.user.models import User
 
 
 class OwnedRepository[ModelT: SQLModel, CreateT: SQLModel, UpdateT: SQLModel]:
-    """Standard operations on rows owned by a user through `owner_id`.
-
-    `ModelT` must be a table with `id`, `owner_id`, and `created_at` columns.
-    Reads for a user return only that user's rows, unless the user is a
-    superuser. Writes flush but do not commit: the resource service commits.
-    See docs/rfcs/0001/a-backend-and-data.md#backend-code-layout.
-    """
-
     model: ClassVar[Any]
     not_found_detail: ClassVar[str]
     newest_first: ClassVar[UnaryExpression[Any]]
@@ -25,7 +17,6 @@ class OwnedRepository[ModelT: SQLModel, CreateT: SQLModel, UpdateT: SQLModel]:
         self.session = session
 
     def get_owned(self, id: uuid.UUID, user: User) -> ModelT:
-        """Return the row, or raise 404 if it is missing, then 403 if not owned."""
         row = cast(ModelT | None, self.session.get(self.model, id))
         if row is None:
             raise HTTPException(status_code=404, detail=self.not_found_detail)
@@ -37,7 +28,6 @@ class OwnedRepository[ModelT: SQLModel, CreateT: SQLModel, UpdateT: SQLModel]:
     def list_owned(
         self, user: User, *, skip: int = 0, limit: int = 100
     ) -> tuple[list[ModelT], int]:
-        """Return one page of the rows the user may see, and the total count."""
         statement = select(self.model)
         count_statement = select(func.count()).select_from(self.model)
         if not user.is_superuser:

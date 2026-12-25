@@ -1,10 +1,3 @@
-"""Drop exception text from spans before they leave the process.
-
-A database error quotes row values (`Key (email)=(...) already exists`), and the
-instrumentation libraries copy it into the status and the exception event. The
-exception type stays.
-"""
-
 from collections.abc import Sequence
 
 from opentelemetry.sdk.trace import Event, ReadableSpan
@@ -20,10 +13,6 @@ def _without_text(attributes: Attributes) -> Attributes:
 
 
 def scrub(span: ReadableSpan) -> ReadableSpan:
-    """A copy of `span` that holds exception types but no exception text.
-
-    An error status is described by the exception type, or not at all.
-    """
     status = span.status
     if status.status_code is StatusCode.ERROR:
         types = [

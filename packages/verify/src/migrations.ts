@@ -5,7 +5,6 @@ import { ensureTools } from "./tools";
 
 export type Check = { name: string; ok: boolean; detail: string };
 
-/** Read the `ok` and `FAIL` lines that the migration check scripts print, with indented detail lines. */
 export function parseChecks(output: string): Check[] {
 	const checks: Check[] = [];
 	for (const raw of output.split("\n")) {
@@ -21,11 +20,6 @@ export function parseChecks(output: string): Check[] {
 	return checks;
 }
 
-/**
- * Migration checks: upgrade from empty, `alembic check`, seeded upgrade,
- * downgrade and upgrade, the `app_runtime` DDL check, then the contract-marker
- * and extension lints, squawk, and oasdiff.
- */
 export async function migrations(ctx: LayerContext): Promise<Outcome> {
 	const tools = await ensureTools(ctx.root, ctx.log);
 	const stack = new Stack(ctx.root, "migrations", ctx.log);

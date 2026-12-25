@@ -15,7 +15,6 @@ function versionAtLeast(version: string, [major, minor]: readonly [number, numbe
 	return a > major || (a === major && b >= minor);
 }
 
-/** A pin matches when the installed version starts with it, so `3.14` matches `3.14.2`. */
 function matchesPin(installed: string, pin: string): boolean {
 	return installed === pin || installed.startsWith(`${pin}.`);
 }
@@ -70,7 +69,6 @@ function layerTable(features: Features): string[] {
 		});
 }
 
-/** Check the box and print which layers it can run. A missing capability such as KVM is reported, not an error. */
 export async function doctor(root: string, features: Features): Promise<Outcome> {
 	const checks = await requiredChecks(root);
 	for (const check of checks) {

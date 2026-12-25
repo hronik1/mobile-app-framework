@@ -30,7 +30,6 @@ def test_an_older_app_is_told_to_update(client: TestClient, version: str) -> Non
         "1.10.1",
         "2.0.0",
         "1.10.0-rc.1",
-        # Not versions: a broken header must not lock an app out.
         "",
         "1.9",
         "v1.0.0",
@@ -39,7 +38,6 @@ def test_an_older_app_is_told_to_update(client: TestClient, version: str) -> Non
     ],
 )
 def test_other_requests_reach_the_route(client: TestClient, version: str) -> None:
-    # 401 is the route's own answer to a request with no token.
     assert client.get(ROUTE, headers={APP_VERSION_HEADER: version}).status_code == 401
 
 
@@ -77,4 +75,4 @@ def test_the_refusal_has_cors_headers_and_a_request_id(client: TestClient) -> No
 @pytest.mark.parametrize("value", ["1.2", "latest", ""])
 def test_a_minimum_that_is_not_a_version_fails_startup(value: str) -> None:
     with pytest.raises(ValueError, match="MIN_SUPPORTED_APP_VERSION"):
-        Settings(MIN_SUPPORTED_APP_VERSION=value)  # type: ignore[call-arg]
+        Settings(MIN_SUPPORTED_APP_VERSION=value)

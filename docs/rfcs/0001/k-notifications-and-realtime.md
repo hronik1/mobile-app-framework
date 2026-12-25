@@ -10,8 +10,8 @@ The framework owns a small `Push` interface. Copier picks the backend with `push
 
 ```python
 class Push(Protocol):
-	async def send(self, batch: list[PushMessage]) -> list[PushReceipt]: ...
-	async def receipts(self, ids: list[str]) -> list[PushReceipt]: ...
+    async def send(self, batch: list[PushMessage]) -> list[PushReceipt]: ...
+    async def receipts(self, ids: list[str]) -> list[PushReceipt]: ...
 ```
 
 A `PushMessage` carries the token, title, body, data, category, collapse id, time to live, and priority.
@@ -41,11 +41,13 @@ App code does two things. It publishes a domain event in the same transaction as
 
 ```python
 notify(
-	event="note.shared",
-	category="sharing",
-	recipients=lambda event: select(NoteShare.user_id).where(NoteShare.note_id == event.payload["note_id"]),
-	template="note.shared",
-	params=lambda event: {"title": event.payload["title"]},
+    event="note.shared",
+    category="sharing",
+    recipients=lambda event: select(NoteShare.user_id).where(
+        NoteShare.note_id == event.payload["note_id"]
+    ),
+    template="note.shared",
+    params=lambda event: {"title": event.payload["title"]},
 )
 ```
 

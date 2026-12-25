@@ -1,5 +1,3 @@
-"""Buffered spans reach the collector when the server is stopped."""
-
 import os
 import signal
 import socket
@@ -21,7 +19,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def collector() -> Generator[tuple[str, list[str]]]:
-    """A fake OTLP endpoint that records the paths posted to it."""
     paths: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -57,7 +54,6 @@ def test_sigterm_flushes_buffered_spans(collector: tuple[str, list[str]]) -> Non
         env={
             **os.environ,
             "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
-            # Longer than the test, so that only shutdown can export.
             "OTEL_BSP_SCHEDULE_DELAY": "600000",
         },
         stdout=subprocess.DEVNULL,

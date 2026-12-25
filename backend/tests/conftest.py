@@ -1,10 +1,3 @@
-"""Test database isolation.
-
-Each run migrates `app_test_template` once. Each xdist worker clones its own
-database from the template. Each test runs inside a transaction that rolls back,
-unless it is marked `commits`. See docs/rfcs/0001/a-backend-and-data.md.
-"""
-
 import os
 import subprocess
 from collections.abc import Generator
@@ -32,12 +25,12 @@ from app.db.provision import (
 )
 from app.main import app
 from app.storage import MemoryStorage, get_storage, provider
-from tests.utils.flags import flags  # noqa: F401
+from tests.utils.flags import flags
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
 
-# No test reads a network flag source. compose.yml sets "flagd" for the service
-# that ./verify runs the tests in.
+__all__ = ["flags"]
+
 settings.FLAGS_PROVIDER = "none"
 settings.CACHE_BACKEND = "in_process"
 settings.STORAGE_BACKEND = "memory"
@@ -45,8 +38,6 @@ settings.STORAGE_BACKEND = "memory"
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
-# Role setup passwords for the test databases. ./verify mounts them only into
-# the test run. On a host, they come from the environment or ../.env.
 _test_db_env = Path(__file__).resolve().parents[2] / ".verify-test-db.env"
 if _test_db_env.exists():
     for _line in _test_db_env.read_text().splitlines():
@@ -56,7 +47,6 @@ if _test_db_env.exists():
 
 
 def _admin_url(database: str) -> URL:
-    """Superuser URL. Creating databases and roles needs the superuser."""
     url = make_url(str(settings.DATABASE_URL))
     admin = ProvisionSettings()
     password = require("POSTGRES_PASSWORD", admin.POSTGRES_PASSWORD)
@@ -64,7 +54,6 @@ def _admin_url(database: str) -> URL:
 
 
 def _runtime_url(database: str) -> URL:
-    """URL of `app_runtime`, the role the app connects as."""
     password = require("APP_RUNTIME_PASSWORD", ProvisionSettings().APP_RUNTIME_PASSWORD)
     return role_url(_admin_url(database), RUNTIME, password)
 
@@ -78,8 +67,6 @@ def _migrator_url(database: str) -> URL:
 
 def _recreate_database(name: str, template: str | None = None) -> None:
     admin = create_engine(_admin_url("postgres"), isolation_level="AUTOCOMMIT")
-    # A clone keeps the template's owner, app_migrator.
-    # Identifiers are quoted by psycopg.sql, never by string formatting.
     source = sql.Identifier(template) if template else sql.SQL("template0")
     drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
         sql.Identifier(name)
@@ -110,14 +97,11 @@ def _seed(engine: Engine) -> None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Build the template once per run, before xdist starts its workers."""
     if hasattr(session.config, "workerinput"):
         return
-    # Creates the roles first, because the template is owned by app_migrator.
     provision(_admin_url("postgres"), [])
     _recreate_database(TEMPLATE_DB)
     provision(_admin_url("postgres"), [TEMPLATE_DB])
-    # Alembic logs in as app_migrator (see app/alembic/env.py).
     template_url = _admin_url(TEMPLATE_DB).render_as_string(hide_password=False)
     subprocess.run(
         ["alembic", "upgrade", "head"],
@@ -142,10 +126,6 @@ def worker_engine(worker_id: str) -> Generator[Engine]:
 
 @pytest.fixture
 def traced_engine(worker_engine: Engine) -> Generator[Engine]:
-    """Query spans for the test database, then back to the app engine.
-
-    Request it before `client` or `db`, so their connections are traced.
-    """
     instrumentor = SQLAlchemyInstrumentor()
     instrumentor.uninstrument()
     instrumentor.instrument(engine=worker_engine)
@@ -155,7 +135,6 @@ def traced_engine(worker_engine: Engine) -> Generator[Engine]:
 
 
 def _truncate(database: str) -> None:
-    # TRUNCATE needs the table owner, so connect as app_migrator.
     engine = create_engine(_migrator_url(database))
     with engine.begin() as conn:
         tables = conn.execute(

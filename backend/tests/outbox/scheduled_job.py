@@ -1,5 +1,3 @@
-"""A scheduled job for the worker entry point test, which imports it by name."""
-
 from sqlmodel import Session
 
 from app.outbox import Event, handler, schedule

@@ -6,7 +6,6 @@ import type { LayerContext } from "./layers";
 import { run } from "./proc";
 import type { Outcome } from "./result";
 
-/** The checks in ops/verify/api drive the generated client against a live compose stack. */
 export async function api(ctx: LayerContext): Promise<Outcome> {
 	if (!existsSync(`${ctx.root}/node_modules/axios`)) {
 		const install = await run(["bun", "install", "--frozen-lockfile"], { cwd: ctx.root, log: ctx.log });

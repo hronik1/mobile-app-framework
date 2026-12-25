@@ -1,9 +1,3 @@
-"""No SQL built with an f-string, as docs/rfcs/0001/j-security.md requires.
-
-Ruff S608 flags f-strings that start with a SQL keyword, but not a call of
-text() on an f-string that starts with DROP or TRUNCATE. This test closes that gap.
-"""
-
 import re
 from pathlib import Path
 

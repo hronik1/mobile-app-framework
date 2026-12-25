@@ -1,5 +1,3 @@
-"""One trace from the request, through the outbox row, to the handler."""
-
 import uuid
 
 import pytest
@@ -50,7 +48,6 @@ def test_request_insert_and_handler_share_one_trace(
             json={"title": "traced"},
         )
         assert response.status_code == 200
-        # The test reads the database through its own, uninstrumented queries.
         with suppress_instrumentation(), Session(traced_engine) as session:
             row = session.exec(select(OutboxEvent)).one()
             event_id, traceparent = row.id, row.traceparent
@@ -74,7 +71,6 @@ def test_request_insert_and_handler_share_one_trace(
     ]
     assert traceparent == f"00-{TRACE_ID}-{span_id(server)}-01"
     assert parent_id(insert) == parent_id(handled) == span_id(server)
-    # Claim and maintenance queries add no traces of their own.
     assert {
         trace.format_trace_id(s.context.trace_id) for s in finished if s.context
     } == {TRACE_ID}

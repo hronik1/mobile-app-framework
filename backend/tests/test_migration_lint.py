@@ -1,5 +1,3 @@
-"""Contract-marker and extension lints on migrations."""
-
 import sys
 from pathlib import Path
 
@@ -7,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-import migration_lint as ml  # noqa: E402
+import migration_lint as ml
 
 BASELINE = "base"
 HEADER = 'revision = "{rev}"\ndown_revision = {down}\n'
@@ -69,7 +67,6 @@ def test_repository_migrations_pass() -> None:
 
 def test_baseline_history_is_not_checked(versions: Path) -> None:
     assert checked(versions) == []
-    # The template history drops columns and creates uuid-ossp.
     assert any(
         "drop_column" in ml.destructive_operations(m) or ml.extension_findings([m])
         for m in ml.load().values()

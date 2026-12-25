@@ -1,7 +1,3 @@
-"""Static checks on Alembic migrations: contract markers and extensions. Exit 1 on a finding.
-See docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource
-"""
-
 import ast
 import os
 import re
@@ -26,8 +22,6 @@ def lint_baseline() -> str:
 
 CONTRACT_MARKER = re.compile(r"^#\s*phase:\s*contract\s*$", re.MULTILINE)
 
-# Operations that drop data or rewrite a column. Expand and contract allows
-# them only in a migration marked `# phase: contract`.
 DESTRUCTIVE_OPS = {"drop_column", "drop_table"}
 RAW_DESTRUCTIVE = re.compile(
     r"\b(DROP\s+TABLE|DROP\s+COLUMN|ALTER\s+(COLUMN\s+)?\S+\s+(SET\s+DATA\s+)?TYPE)\b",
@@ -49,11 +43,9 @@ def _assignments(tree: ast.Module) -> dict[str, object]:
             else []
         )
         for target in targets:
-            if isinstance(target, ast.Name):
+            if isinstance(target, ast.Name) and node.value is not None:
                 try:
-                    values[target.id] = ast.literal_eval(
-                        node.value  # type: ignore[arg-type]
-                    )
+                    values[target.id] = ast.literal_eval(node.value)
                 except ValueError:
                     pass
     return values
@@ -177,7 +169,6 @@ def main() -> int:
         sys.stdout.write(f"migration lint: {err}\n")
         return 1
     findings = contract_marker_findings(checked) + extension_findings(checked)
-    # Every declared extension name is a plain identifier.
     for name in declared_extensions():
         if not re.fullmatch(r"[\w-]+", name):
             findings.append(f"backend/extensions.txt: invalid extension name {name!r}")

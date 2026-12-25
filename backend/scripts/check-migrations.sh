@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Static migration and API contract checks, run by `./verify migrations`.
-# Prints one "ok" or "FAIL" line per check. Exit 2 if squawk or oasdiff is missing.
-# See docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -17,7 +14,7 @@ for tool in squawk oasdiff; do
 	fi
 done
 
-emit() { # name, exit code, output
+emit() {
 	if [ "$2" -eq 0 ]; then
 		echo "ok   $1"
 	else
