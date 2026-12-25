@@ -130,6 +130,24 @@ def test_banner(flags: SetFlags) -> None:
     flags({"welcome_banner": "Hi"})
 ```
 
+## Workflows
+
+Define workflows and activities with `temporalio` in `backend/app/workflows/`, and add them to `registry.py`. `onboarding.py` is the example.
+
+Start one with `start_workflow`. From an outbox handler, build the workflow id from the event id:
+
+```python
+start_workflow("OnboardUser", {"user_id": user_id}, workflow_id=f"onboard-{event.id}")
+```
+
+A second start with the same id returns `started=False` and runs nothing, for as long as the Temporal server keeps the first run. Activities run at least once, so give each side effect an idempotency key. The call raises `TemporalDisabled` unless `TEMPORAL_ENABLED` is true.
+
+A change that reorders, adds, or removes workflow steps breaks runs that are in progress. Guard it with [`workflow.patched`](https://docs.temporal.io/develop/python/versioning). The replay test fails on such a change. To record a history for a new version, run this in `backend/`, then commit the file:
+
+```console
+$ uv run python -m tests.workflows.record_history ../ops/verify/workflow-histories/onboard-user-v2.json
+```
+
 ## Cache
 
 Read through the cache with `get_cache().get_or_load(key, loader, ttl)`, and call `delete(key)` after you commit a write. Build keys with `cache_key(resource, id, schema_version)`.

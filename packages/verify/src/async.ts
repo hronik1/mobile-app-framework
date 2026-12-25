@@ -3,6 +3,7 @@ import { Stack } from "./compose";
 import { parseJunit } from "./junit";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
+import { workflowTestMounts } from "./temporal";
 import { checkTrace } from "./trace";
 import { checkWorkersAfter, checkWorkersBefore, inspectWorkers } from "./workers";
 
@@ -14,6 +15,7 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	const stack = new Stack(ctx.root, "async", ctx.log);
 	const junit = `${out}/async-${stack.project}-junit.xml`;
 	const traced = ctx.features.observability !== "none";
+	const workflows = ctx.features.async === "outbox+workflows";
 	const traceDir = `${out}/otel-${stack.project}`;
 	const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
 	mkdirSync(traceDir, { recursive: true });
@@ -41,6 +43,7 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 			uid,
 			"-v",
 			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
+			...(workflows ? workflowTestMounts(ctx.root) : []),
 			"-v",
 			`${testDbEnv}:/app/.verify-test-db.env:ro`,
 			"-v",
@@ -57,6 +60,7 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 			"no:cacheprovider",
 			`--junitxml=/out/async-${stack.project}-junit.xml`,
 			"tests/outbox",
+			...(workflows ? ["tests/workflows"] : []),
 			...ctx.passthrough,
 		]);
 		const file = Bun.file(junit);

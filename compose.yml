@@ -11,6 +11,8 @@ x-backend-env: &backend-env
   SENTRY_DSN: ${SENTRY_DSN:-}
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   MIN_SUPPORTED_APP_VERSION: ${MIN_SUPPORTED_APP_VERSION:-0.0.0}
+  TEMPORAL_ENABLED: ${TEMPORAL_ENABLED:-false}
+  TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:-temporal:7233}
   CACHE_BACKEND: ${CACHE_BACKEND:-in_process}
   VALKEY_URL: ${VALKEY_URL:-valkey://valkey:6379/0}
   STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
@@ -195,6 +197,31 @@ services:
     profiles: ["valkey"]
     restart: unless-stopped
     command: valkey-server --save "" --appendonly no
+
+  # Durable workflows, off by default: see development.md#workflows.
+  temporal:
+    image: temporalio/temporal:1.11.0@sha256:6a61f3ebaed5f315cec908d140fc2837d2f81ff8bacd006cbbcb9ad7285ed1fa
+    profiles: ["temporal"]
+    restart: unless-stopped
+    command: server start-dev --ip 0.0.0.0
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  workflow-worker:
+    image: backend:latest
+    profiles: ["temporal"]
+    restart: unless-stopped
+    depends_on:
+      temporal:
+        condition: service_healthy
+      prestart:
+        condition: service_completed_successfully
+    command: python -m app.workflow_worker
+    environment: *backend-env
+    stop_grace_period: 60s
 
   # Telemetry, off by default: see development.md#observability.
   otel-collector:

@@ -1,3 +1,3 @@
 # Enabled features. ./verify reads this file, and copier will write it (PR 18).
 # Choices and defaults: docs/rfcs/0001/f-upgrades-and-feature-selection.md#feature-selection
-features: { async: outbox, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn, push: expo, realtime: postgres, deploy_driver: actions-argo }
+features: { async: outbox+workflows, web: true, search: none, cache: in-process, flags: flagd, observability: otlp, llm: llama.rn, push: expo, realtime: postgres, deploy_driver: actions-argo }
