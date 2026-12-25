@@ -2,8 +2,10 @@ import { api } from "./api";
 import { asyncLayer } from "./async";
 import { backend } from "./backend";
 import type { Features } from "./config";
+import { design } from "./design";
 import { migrations } from "./migrations";
 import type { Outcome } from "./result";
+import { web } from "./web";
 
 export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features };
 
@@ -23,6 +25,7 @@ const webOn: Gate = { feature: "web", enabled: (f) => f.web };
 const BACKEND_MEMORY_MB = 2048;
 const API_MEMORY_MB = 1024;
 const MIGRATIONS_MEMORY_MB = 1024;
+const BROWSER_MEMORY_MB = 2048;
 
 export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },
@@ -34,8 +37,8 @@ export const LAYERS = {
 	search: { status: "planned", pr: 33, gate: searchOn },
 	llm: { status: "planned", pr: 13, gate: llmOn },
 	"llm-eval": { status: "planned", pr: 14, gate: llmOn },
-	web: { status: "planned", pr: 12, gate: webOn },
-	design: { status: "planned", pr: 12 },
+	web: { status: "built", gate: webOn, minMemoryMb: BROWSER_MEMORY_MB, run: web },
+	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
 	mobile: { status: "planned", pr: 15 },
 	e2e: { status: "planned", pr: 15 },
 	scaffold: { status: "planned", pr: 16 },

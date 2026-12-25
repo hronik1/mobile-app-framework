@@ -109,6 +109,13 @@ repos:
         files: ^(packages/tokens/|frontend/src/tokens\.css$|mobile/src/ui/tokens\.native\.ts$)
         pass_filenames: false
 
+      - id: mobile-a11y
+        name: mobile pressables are labelled and text scales
+        entry: bun packages/verify/src/mobile-a11y.ts
+        language: unsupported
+        files: ^(mobile/.*\.tsx|packages/verify/src/mobile-a11y\.ts)$
+        pass_filenames: false
+
       - id: zizmor
         name: zizmor
         language: python

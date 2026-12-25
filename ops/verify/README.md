@@ -6,9 +6,10 @@
 $ ./verify doctor
 $ ./verify backend migrations api
 $ ./verify backend -- -x -k login
+$ ./verify design web
 ```
 
-Arguments after `--` go to the layer. Today only `backend` uses them, and passes them to Pytest. `./verify` rejects `--junitxml` and `--junit-xml` there, because it sets the JUnit output path itself.
+Arguments after `--` go to the layer. `backend` passes them to Pytest and `web` passes them to Playwright. `./verify` rejects `--junitxml` and `--junit-xml` there, because it sets the JUnit output path itself.
 
 ## Layers built so far
 
@@ -19,6 +20,8 @@ Arguments after `--` go to the layer. Today only `backend` uses them, and passes
 | `migrations` | Starts Postgres, runs the `provision` service, then runs `backend/scripts/migration_db_checks.py` and `backend/scripts/check-migrations.sh` in the backend image: upgrade from empty, `alembic check`, seeded upgrade, downgrade and upgrade, `app_runtime` cannot `CREATE TABLE`, contract-marker and extension lints, squawk, and `oasdiff breaking` against `ops/verify/contracts/openapi.json`. Downloads pinned squawk and oasdiff into `verify-out/tools/` and checks their sha256. | Docker, 1 GB RAM, network for the first tool download |
 | `api` | Starts the compose stack, including the `prestart` migration service, then runs `bun test ops/verify/api`. The checks drive the generated client against the live API, including a flag value that flagd serves and the 426 for an old app version. | Docker, 1 GB RAM |
 | `async` | Runs `backend/tests/outbox` against Postgres while two `worker` replicas run, and fails if a replica stops or restarts. With observability on, it also starts the backend and an OpenTelemetry Collector, creates an item, and asserts that one trace holds the request span, the outbox insert, and the worker handler span. The export is in `verify-out/async-traces.jsonl`. With `async: outbox+workflows`, it also runs `backend/tests/workflows` on the Temporal time-skipping test server, including a replay of the histories in `ops/verify/workflow-histories/`. The first run downloads that server into `verify-out/tools/temporal/`. It does not use the compose `temporal` service. | Docker, 2 GB RAM |
+| `web` | Starts the compose stack with the backend in development mode, then runs the `frontend/` Playwright suite on this host against the built web app and the Mailpit inbox. The accessibility specs are left to `design`. | Docker, 2 GB RAM, network for the first Chromium download |
+| `design` | Fails if `frontend/src/tokens.css` or `mobile/src/ui/tokens.native.ts` differs from `packages/tokens`, runs the color and WCAG AA contrast tests, checks `mobile/**/*.tsx` for pressables without a role and label and for disabled font scaling, then runs `@axe-core/playwright` on the web routes in both themes. With `web` off it skips axe. Run `bun run tokens:generate` after a token change. | Docker, 2 GB RAM, network for the first Chromium download |
 
 `bun ops/verify/mobile-web.ts` is not a layer yet. [The mobile README](../../mobile/README.md#tests) describes it.
 
