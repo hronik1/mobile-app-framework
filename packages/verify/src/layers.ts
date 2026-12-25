@@ -5,7 +5,7 @@ import type { Features } from "./config";
 import { migrations } from "./migrations";
 import type { Outcome } from "./result";
 
-export type LayerContext = { root: string; log: string; passthrough: string[] };
+export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features };
 
 type Gate = { feature: string; enabled: (features: Features) => boolean };
 

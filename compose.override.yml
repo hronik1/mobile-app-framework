@@ -82,6 +82,10 @@ services:
       - "8025:8025"
       - "1025:1025"
 
+  lgtm:
+    ports:
+      - "127.0.0.1:3000:3000"
+
   playwright:
     build:
       context: .

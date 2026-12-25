@@ -5,6 +5,8 @@ services:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   worker:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${VERIFY_OTEL:+http://otel-collector:4318}
   prestart:
     image: ${VERIFY_BACKEND_IMAGE:?set by ./verify}
   backend:
@@ -15,5 +17,12 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_TLS: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${VERIFY_OTEL:+http://otel-collector:4318}
   mailpit:
     image: axllent/mailpit
+  otel-collector:
+    # The invoking user, so that the runner can read and delete the export.
+    user: ${VERIFY_USER:-10001:10001}
+    volumes:
+      - ./ops/verify/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ${VERIFY_OTEL_DIR:-./verify-out/otel}:/out
