@@ -59,6 +59,20 @@ class Settings(BaseSettings):
             raise ValueError("CACHE_BACKEND=valkey needs VALKEY_URL")
         return self
 
+    STORAGE_BACKEND: Literal["memory", "s3"] = "memory"
+    S3_BUCKET: str | None = None
+    S3_REGION: str = "us-east-1"
+    S3_ENDPOINT_URL: str | None = None
+    S3_PUBLIC_ENDPOINT_URL: str | None = None
+    S3_ACCESS_KEY_ID: str | None = None
+    S3_SECRET_ACCESS_KEY: str | None = None
+
+    @model_validator(mode="after")
+    def _require_s3_bucket(self) -> Self:
+        if self.STORAGE_BACKEND == "s3" and not self.S3_BUCKET:
+            raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET")
+        return self
+
     DATABASE_URL: PostgresDsn
 
     @field_validator("DATABASE_URL", mode="before")
@@ -114,6 +128,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _enforce_non_default_secrets(self) -> Self:
         self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
+        self._check_default_secret("S3_SECRET_ACCESS_KEY", self.S3_SECRET_ACCESS_KEY)
         for host in self.DATABASE_URL.hosts():
             self._check_default_secret("DATABASE_URL password", host["password"])
         self._check_default_secret(

@@ -13,6 +13,12 @@ x-backend-env: &backend-env
   MIN_SUPPORTED_APP_VERSION: ${MIN_SUPPORTED_APP_VERSION:-0.0.0}
   CACHE_BACKEND: ${CACHE_BACKEND:-in_process}
   VALKEY_URL: ${VALKEY_URL:-valkey://valkey:6379/0}
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+  S3_BUCKET: ${S3_BUCKET:-app}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL-http://minio:9000}
+  S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL-http://localhost:9000}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:?Variable not set}}
 
 services:
 
@@ -57,6 +63,8 @@ services:
         condition: service_healthy
         restart: true
       prestart:
+        condition: service_completed_successfully
+      minio-init:
         condition: service_completed_successfully
     command: python -m app.worker
     environment: *backend-env
@@ -112,6 +120,8 @@ services:
         restart: true
       prestart:
         condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
       flagd:
         condition: service_started
     environment:
@@ -150,6 +160,36 @@ services:
     volumes:
       - ./ops/deploy/flags:/etc/flagd:ro
 
+  minio:
+    image: &minio-image pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    restart: unless-stopped
+    command: server /data --console-address :9001
+    environment: &minio-env
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Variable not set}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - minio-data:/data
+
+  minio-init:
+    image: *minio-image
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      <<: *minio-env
+      S3_BUCKET: ${S3_BUCKET:-app}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '%s\n%s\n' "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        | mc alias set local http://minio:9000
+        && mc mb --ignore-existing "local/$$S3_BUCKET"
+
   valkey:
     image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     profiles: ["valkey"]
@@ -171,3 +211,4 @@ services:
 
 volumes:
   app-db-data:
+  minio-data:

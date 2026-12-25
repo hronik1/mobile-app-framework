@@ -99,6 +99,12 @@ The `flagd` service serves `ops/deploy/flags/flags.json` to the backend, and `GE
 
 To make older app builds update, set `MIN_SUPPORTED_APP_VERSION` to a `MAJOR.MINOR.PATCH` version. The backend answers 426 to a request whose `X-App-Version` header is lower.
 
+## Object storage and cache
+
+Compose runs MinIO and creates the `app` bucket. Set `MINIO_ROOT_PASSWORD` in `.env`, with at least 8 characters. The MinIO console is at <http://localhost:9001> (user `minioadmin`). A phone cannot reach `localhost`, so set `S3_PUBLIC_ENDPOINT_URL` and publish port 9000 on your LAN address to test uploads from a device.
+
+Valkey is off by default. To add it and to use the APIs, see [backend/README.md](backend/README.md#cache).
+
 ## Docker Compose Files and Environment Variables
 
 The main `compose.yml` file contains the configuration shared by the whole stack. Docker Compose loads it automatically.

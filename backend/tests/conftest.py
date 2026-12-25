@@ -31,6 +31,7 @@ from app.db.provision import (
     role_url,
 )
 from app.main import app
+from app.storage import MemoryStorage, get_storage, provider
 from tests.utils.flags import flags  # noqa: F401
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
@@ -39,6 +40,7 @@ from tests.utils.utils import get_superuser_token_headers
 # that ./verify runs the tests in.
 settings.FLAGS_PROVIDER = "none"
 settings.CACHE_BACKEND = "in_process"
+settings.STORAGE_BACKEND = "memory"
 
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -204,3 +206,12 @@ def normal_user_token_headers(client: TestClient, db: Session) -> dict[str, str]
     return authentication_token_from_email(
         client=client, email=settings.EMAIL_TEST_USER, db=db
     )
+
+
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch) -> Generator[MemoryStorage]:
+    fake = MemoryStorage()
+    monkeypatch.setattr(provider, "MemoryStorage", lambda: fake)
+    get_storage.cache_clear()
+    yield fake
+    get_storage.cache_clear()

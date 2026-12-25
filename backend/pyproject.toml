@@ -27,6 +27,7 @@ dependencies = [
     "openfeature-sdk>=0.11.0",
     "openfeature-provider-flagd>=0.6.2",
     "valkey>=6.2.0,<7",
+    "obstore>=0.12.1,<0.13",
 ]
 
 [dependency-groups]
