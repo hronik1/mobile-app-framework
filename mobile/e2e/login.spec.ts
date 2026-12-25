@@ -35,8 +35,18 @@ test("signs in, shows live meta, survives a reload and signs out", async ({
   )
   await page.screenshot({ path: required("SCREENSHOT_PATH") })
 
+  const appearance = page.getByTestId("appearance-row")
+  await appearance.click()
+  await appearance.click()
+  await expect(appearance).toHaveText("Appearancedark")
+  await expect(page.getByTestId("meta")).toHaveCSS(
+    "background-color",
+    "rgb(23, 23, 23)",
+  )
+
   await page.reload()
   await expect(page.getByTestId("user-email")).toHaveText(email)
+  await expect(appearance).toHaveText("Appearancedark")
   await page.getByTestId("sign-out-button").click()
   await expect(page.getByTestId("login-button")).toBeVisible()
   await page.reload()

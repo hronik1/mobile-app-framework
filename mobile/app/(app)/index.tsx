@@ -1,9 +1,16 @@
-import { View } from "react-native"
-
 import { appVersion } from "../../src/lib/api"
 import { useAuth } from "../../src/lib/auth"
 import { type Meta, useMeta } from "../../src/lib/meta"
-import { Button, Screen, Text } from "../../src/ui"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ListRow,
+  Screen,
+  Text,
+  THEME_PREFERENCES,
+  useTheme,
+} from "../../src/ui"
 
 export default function Home() {
   const { session, logout } = useAuth()
@@ -18,23 +25,43 @@ export default function Home() {
         App version {appVersion}
       </Text>
       <ServerInfo meta={meta} />
+      <Appearance />
       <Button onPress={logout} testID="sign-out-button" title="Sign out" />
     </Screen>
+  )
+}
+
+function Appearance() {
+  const { preference, setPreference } = useTheme()
+  const next =
+    THEME_PREFERENCES[
+      (THEME_PREFERENCES.indexOf(preference) + 1) % THEME_PREFERENCES.length
+    ] ?? "system"
+  return (
+    <ListRow
+      onPress={() => setPreference(next)}
+      subtitle={preference}
+      testID="appearance-row"
+      title="Appearance"
+    />
   )
 }
 
 function ServerInfo({ meta }: { meta: Meta }) {
   if (meta.status !== "ready") {
     return (
-      <Text color="muted-foreground" testID="meta-status">
-        {meta.status === "loading"
-          ? "Loading server info"
-          : "Server info unavailable"}
-      </Text>
+      <EmptyState
+        testID="meta-status"
+        title={
+          meta.status === "loading"
+            ? "Loading server info"
+            : "Server info unavailable"
+        }
+      />
     )
   }
   return (
-    <View testID="meta">
+    <Card testID="meta">
       <Text>API {meta.meta.api_version}</Text>
       <Text>Minimum app version {meta.meta.min_supported_app_version}</Text>
       {Object.entries(meta.meta.flags).map(([name, value]) => (
@@ -42,6 +69,6 @@ function ServerInfo({ meta }: { meta: Meta }) {
           {name}: {JSON.stringify(value)}
         </Text>
       ))}
-    </View>
+    </Card>
   )
 }
