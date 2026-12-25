@@ -1,0 +1,46 @@
+name: llm-eval
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  llm-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LLAMA_CPP_BUILD: b13679
+      MAF_MODEL_CACHE_DIR: ${{ github.workspace }}/.cache/maf-models
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun ci
+      - name: Cache models
+        uses: actions/cache@v5.0.1
+        with:
+          path: .cache/maf-models
+          key: maf-models-${{ env.LLAMA_CPP_BUILD }}-qwen2.5
+      - name: Install llama-server
+        run: |
+          curl -fsSL -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_BUILD}/llama-${LLAMA_CPP_BUILD}-bin-ubuntu-x64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/llama"
+          tar xzf llama.tar.gz -C "$RUNNER_TEMP/llama"
+          echo "$RUNNER_TEMP/llama/llama-${LLAMA_CPP_BUILD}" >> "$GITHUB_PATH"
+      - run: ./verify llm --real --json
+      - run: ./verify llm-eval --json
+      - name: Upload verify-out
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: verify-out-llm-eval
+          path: verify-out
+          include-hidden-files: true
+          retention-days: 14
