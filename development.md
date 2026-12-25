@@ -99,6 +99,16 @@ The `flagd` service serves `ops/deploy/flags/flags.json` to the backend, and `GE
 
 To make older app builds update, set `MIN_SUPPORTED_APP_VERSION` to a `MAJOR.MINOR.PATCH` version. The backend answers 426 to a request whose `X-App-Version` header is lower.
 
+## Workflows
+
+Temporal is off by default. The `temporal` profile starts a development Temporal server and the `workflow-worker`. To let the backend and the outbox worker start workflows, also set `TEMPORAL_ENABLED`:
+
+```bash
+TEMPORAL_ENABLED=true docker compose --profile temporal watch
+```
+
+The development server keeps its state in memory, so a restart loses all workflows. To write and start workflows, see [backend/README.md](backend/README.md#workflows).
+
 ## Object storage and cache
 
 Compose runs MinIO and creates the `app` bucket. Set `MINIO_ROOT_PASSWORD` in `.env`, with at least 8 characters. The MinIO console is at <http://localhost:9001> (user `minioadmin`). A phone cannot reach `localhost`, so set `S3_PUBLIC_ENDPOINT_URL` and publish port 9000 on your LAN address to test uploads from a device.

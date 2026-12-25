@@ -76,6 +76,14 @@ services:
     environment:
       FASTAPI_ENV: "development"
 
+  workflow-worker:
+    environment:
+      FASTAPI_ENV: "development"
+
+  temporal:
+    ports:
+      - "127.0.0.1:7233:7233"
+
   mailpit:
     image: axllent/mailpit
     ports:
