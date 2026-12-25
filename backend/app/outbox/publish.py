@@ -1,31 +1,54 @@
 import uuid
+from typing import Any, overload
 
-from sqlmodel import Session
+from sqlalchemy.dialects.postgresql import insert
+from sqlmodel import Session, col
 
 from app.outbox.models import OutboxEvent
 from app.outbox.registry import Event, settings_for
 
 
+@overload
+def publish(
+    session: Session, event: Event, *, dedupe_key: None = None
+) -> uuid.UUID: ...
+
+
+@overload
+def publish(session: Session, event: Event, *, dedupe_key: str) -> uuid.UUID | None: ...
+
+
 def publish(
     session: Session, event: Event, *, dedupe_key: str | None = None
-) -> uuid.UUID:
+) -> uuid.UUID | None:
     """Insert `event` into the outbox in the caller's transaction.
 
     The row exists only if the caller commits, so a domain write and its event
-    commit or roll back together. Does not commit. Returns the event id.
+    commit or roll back together. A job needs no domain write. Does not commit.
     `event.available_at` in the future delays delivery.
+
+    Returns the event id, or None if a row with `dedupe_key` already exists, in
+    which case nothing is inserted and the transaction stays usable. A key is
+    free again once its row is deleted (retention or dead-lettering).
     """
-    event_id = event.id or uuid.uuid4()
-    row = OutboxEvent(
-        id=event_id,
-        type=event.type,
-        queue=settings_for(event.type).queue,
-        payload=event.payload,
-        dedupe_key=dedupe_key,
-        traceparent=event.traceparent,
-    )
+    values: dict[str, Any] = {
+        "id": event.id or uuid.uuid4(),
+        "type": event.type,
+        "queue": settings_for(event.type).queue,
+        "payload": event.payload,
+        "dedupe_key": dedupe_key,
+        "traceparent": event.traceparent,
+    }
     if event.available_at is not None:
-        row.available_at = event.available_at
-    session.add(row)
+        values["available_at"] = event.available_at
+    statement = (
+        insert(OutboxEvent)
+        .values(values)
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+        .returning(col(OutboxEvent.id))
+    )
     session.flush()
-    return event_id
+    inserted: uuid.UUID | None = (
+        session.connection().execute(statement).scalar_one_or_none()
+    )
+    return inserted
