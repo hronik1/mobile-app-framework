@@ -1,7 +1,7 @@
 {
   "root": false,
   "files": {
-    "includes": ["!!**/*.md", "!!**/contracts/openapi.json"]
+    "includes": ["!!**/*.md", "!!**/contracts/openapi.json", "!!**/workflow-histories/*.json"]
   },
   "extends": ["../../frontend/biome.json"],
   "formatter": {
