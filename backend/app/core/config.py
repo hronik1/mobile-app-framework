@@ -3,6 +3,7 @@ from typing import Literal, Self
 
 from pydantic import (
     EmailStr,
+    Field,
     HttpUrl,
     PostgresDsn,
     computed_field,
@@ -47,6 +48,8 @@ class Settings(BaseSettings):
         if parse_version(value) is None:
             raise ValueError("MIN_SUPPORTED_APP_VERSION must be MAJOR.MINOR.PATCH")
         return value
+
+    CACHE_MAX_ENTRIES: int = Field(default=10_000, gt=0)
 
     DATABASE_URL: PostgresDsn
 

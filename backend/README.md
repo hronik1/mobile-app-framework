@@ -130,6 +130,14 @@ def test_banner(flags: SetFlags) -> None:
     flags({"welcome_banner": "Hi"})
 ```
 
+## Cache
+
+Read through the cache with `get_cache().get_or_load(key, loader, ttl)`, and call `delete(key)` after you commit a write. Build keys with `cache_key(resource, id, schema_version)`.
+
+Values are stored as JSON, so a hit returns a new copy and a tuple comes back as a list. For a Pydantic model or a dataclass, pass `codec=TypeAdapter(Model)`.
+
+One loader runs per key in each process. The in-process cache holds `CACHE_MAX_ENTRIES` entries. A `delete` in one process does not clear the entries of another, so the TTL bounds staleness. Cache an endpoint only after traces show that it is hot. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#caching-with-request-coalescing).
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).
