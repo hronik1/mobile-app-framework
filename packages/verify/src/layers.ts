@@ -4,6 +4,7 @@ import { backend } from "./backend";
 import type { Features } from "./config";
 import { design } from "./design";
 import { llm } from "./llm";
+import { llmEval } from "./llm-eval";
 import { migrations } from "./migrations";
 import type { Outcome } from "./result";
 import { web } from "./web";
@@ -37,7 +38,7 @@ export const LAYERS = {
 	realtime: { status: "planned", pr: 26, gate: realtimeOn },
 	search: { status: "planned", pr: 33, gate: searchOn },
 	llm: { status: "built", gate: llmOn, minMemoryMb: API_MEMORY_MB, run: llm },
-	"llm-eval": { status: "planned", pr: 14, gate: llmOn },
+	"llm-eval": { status: "built", gate: llmOn, minMemoryMb: 4096, run: llmEval },
 	web: { status: "built", gate: webOn, minMemoryMb: BROWSER_MEMORY_MB, run: web },
 	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
 	mobile: { status: "planned", pr: 15 },
