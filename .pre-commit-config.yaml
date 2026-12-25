@@ -75,8 +75,8 @@ repos:
         pass_filenames: false
 
       - id: mobile-typecheck
-        name: mobile typecheck
-        entry: bash -c 'cd mobile && bunx tsc --noEmit -p .'
+        name: mobile types and tests
+        entry: bash -c 'cd mobile && bunx tsc --noEmit -p . && bun run test'
         language: unsupported
         files: ^mobile/
         pass_filenames: false

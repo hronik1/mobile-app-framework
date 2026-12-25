@@ -29,5 +29,12 @@ const webStorage: TokenStorage = {
   },
 }
 
-export const tokenStorage: TokenStorage =
-  Platform.OS === "web" ? webStorage : secureStorage
+function backend(): TokenStorage {
+  return Platform.OS === "web" ? webStorage : secureStorage
+}
+
+export const tokenStorage: TokenStorage = {
+  read: () => backend().read(),
+  write: (token) => backend().write(token),
+  clear: () => backend().clear(),
+}

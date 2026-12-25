@@ -9,7 +9,8 @@
     "export:web": "expo export --platform web --clear",
     "generate-client": "openapi-ts",
     "typecheck": "tsc --noEmit -p .",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "test": "bun test --preload ./tests/native.ts tests/unit"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.3",
