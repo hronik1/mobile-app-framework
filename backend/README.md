@@ -140,6 +140,16 @@ One loader runs per key in each process. The default in-process cache holds `CAC
 
 Use Valkey when you run more than one backend replica. Set `CACHE_BACKEND=valkey` and, outside compose, `VALKEY_URL`. In compose, also start the service with `docker compose --profile valkey up`. Pods then share entries, a lock coalesces misses across pods, and `delete` reaches all of them. When Valkey is down, reads call the loader and `cache.errors` counts each failure. A `delete` during an outage is lost, so the TTL bounds staleness then too. Cache an endpoint only after traces show that it is hot. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#caching-with-request-coalescing).
 
+## Object Storage
+
+Store files with `get_storage()`: `put`, `get`, `delete`, `list`, `presign_upload`, and `presign_download`. `list` matches whole path segments, so `u/1` does not match `u/10`. Build keys on the server. The storage layer rejects `..` and empty segments, but it does not check who owns a key.
+
+A signed upload URL does not limit the content type or the size, whatever you pass as `content_type` or `max_bytes`. Check both after the upload, before you use the object.
+
+In a test, take the `storage` fixture to get the `MemoryStorage` that `get_storage()` returns. Its signed URLs are fake.
+
+`STORAGE_BACKEND=s3` uses `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. Leave the keys unset to use the credentials of the environment. Signed URLs use `S3_PUBLIC_ENDPOINT_URL`, so set it to an address that your clients can reach.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

@@ -102,26 +102,26 @@ The framework owns a small `Storage` interface:
 
 ```python
 class Storage(Protocol):
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes: ...
-    async def delete(self, key: str) -> None: ...
-    async def list(self, prefix: str) -> list[str]: ...
-    async def presign_upload(
+    def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    def get(self, key: str) -> bytes: ...
+    def delete(self, key: str) -> None: ...
+    def list(self, prefix: str) -> list[str]: ...
+    def presign_upload(
         self, key: str, ttl: timedelta, content_type: str, max_bytes: int | None = None
     ) -> SignedUrl: ...
-    async def presign_download(self, key: str, ttl: timedelta) -> SignedUrl: ...
+    def presign_download(self, key: str, ttl: timedelta) -> SignedUrl: ...
 ```
 
 Upload flow: the mobile app asks the API for an upload ticket, uploads directly to storage, then calls a complete endpoint. See [Uploads and images](#uploads-and-images). A storage event that confirms uploads is a later option.
 
 | Backend for `Storage` | Tradeoff |
 | --- | --- |
-| obstore (Python bindings for Rust `object_store`) | S3, GCS, Azure, local, and in-memory stores. Async API. Signed URLs for S3, GCS, and Azure. No boto3 or cloud SDKs. |
+| obstore (Python bindings for Rust `object_store`) | S3, GCS, Azure, local, and in-memory stores. Sync and async APIs. Signed URLs for S3, GCS, and Azure. No boto3 or cloud SDKs. |
 | boto3 or aioboto3 | S3 API only. Covers AWS, R2, MinIO, and the GCS S3-compatible endpoint, not Azure. |
 | fsspec | Filesystem-shaped API. Signed URL support differs per backend. |
 | Apache Libcloud | Broad provider coverage. Synchronous. |
 
-Recommendation: obstore.
+Recommendation: obstore. The interface uses the sync API, because the routes and the outbox worker are sync.
 
 Findings from the obstore docs and tracker:
 
@@ -133,7 +133,7 @@ Findings from the obstore docs and tracker:
 Tests and verify:
 
 - An in-memory fake (`MemoryStore` behind `Storage`, with fake signed URLs) for unit tests.
-- MinIO in compose and CI as a local S3.
+- MinIO in compose and CI as a local S3. MinIO stopped publishing images, so compose pins the `pgsty/minio` community build by digest.
 - `./verify cloud` exercises real S3 with per-ServiceAccount IAM: the API role can write the uploads prefix, not the backups prefix.
 
 PR: 9, next to the cache interface.

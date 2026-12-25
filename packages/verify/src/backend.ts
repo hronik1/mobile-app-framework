@@ -15,7 +15,8 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 	mkdirSync(out, { recursive: true });
 	rmSync(junit, { force: true });
 	try {
-		await stack.up(["db", "mailpit", "valkey"]);
+		await stack.up(["db", "mailpit", "valkey", "minio"]);
+		await stack.must(["run", "--rm", "minio-init"], "storage bucket setup");
 		// Test DB role setup needs the superuser and migrator passwords, which the
 		// backend service does not get. Pass them in a file only this run mounts.
 		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
