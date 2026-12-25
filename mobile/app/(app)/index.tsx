@@ -1,3 +1,4 @@
+import { AssistantCard } from "../../src/components/AssistantCard"
 import { appVersion } from "../../src/lib/api"
 import { useAuth } from "../../src/lib/auth"
 import { type Meta, useMeta } from "../../src/lib/meta"
@@ -26,6 +27,7 @@ export default function Home() {
       </Text>
       <ServerInfo meta={meta} />
       <Appearance />
+      <AssistantCard />
       <Button onPress={logout} testID="sign-out-button" title="Sign out" />
     </Screen>
   )

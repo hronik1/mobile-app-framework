@@ -5,6 +5,7 @@ import { ActivityIndicator } from "react-native"
 import { configureApi } from "../src/lib/api"
 import { AuthProvider, useAuth } from "../src/lib/auth"
 import { MetaProvider, useUpgrade } from "../src/lib/meta"
+import { LLMProvider } from "../src/llm/provider"
 import { Screen, ThemeProvider, useTheme } from "../src/ui"
 
 configureApi()
@@ -14,7 +15,9 @@ export default function RootLayout() {
     <ThemeProvider>
       <AuthProvider>
         <MetaProvider>
-          <Routes />
+          <LLMProvider>
+            <Routes />
+          </LLMProvider>
         </MetaProvider>
       </AuthProvider>
     </ThemeProvider>

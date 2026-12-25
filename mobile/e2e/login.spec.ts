@@ -35,6 +35,12 @@ test("signs in, shows live meta, survives a reload and signs out", async ({
   )
   await page.screenshot({ path: required("SCREENSHOT_PATH") })
 
+  await page.getByTestId("assistant-prompt").fill("hello")
+  await page.getByTestId("assistant-generate").click()
+  await expect(page.getByTestId("assistant-output")).toHaveText(
+    "Hello! I am the on-device assistant.",
+  )
+
   const appearance = page.getByTestId("appearance-row")
   await appearance.click()
   await appearance.click()
