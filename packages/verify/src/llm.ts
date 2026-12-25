@@ -6,7 +6,7 @@ import type { Outcome } from "./result";
 
 type Counts = { total: number; passed: number; failures: string[] };
 
-const TESTS = ["tests/unit/llm.test.ts", "tests/unit/assistant.test.tsx"];
+const TESTS = ["tests/unit/llm.test.ts", "tests/unit/llama-rn.test.ts", "tests/unit/assistant.test.tsx"];
 
 async function mobileTests(ctx: LayerContext): Promise<Counts> {
 	const junit = `${ctx.root}/verify-out/llm-junit.xml`;

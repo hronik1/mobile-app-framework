@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, use, useEffect, useState } from "react"
 
 import { FakeLLM } from "./fake"
+import { LlamaRnLLM } from "./llama-rn"
 import { type LLM, LLMError, type ModelRef } from "./types"
 
 const FAKE_MODEL: ModelRef = { id: "fake", uri: "fake://model" }
@@ -37,7 +38,7 @@ export function createLLM(mode = process.env.EXPO_PUBLIC_LLM ?? "fake"): LLM {
     })
   }
   if (mode === "llama") {
-    throw new LLMError("RUNTIME", "LlamaRnLLM is not available yet")
+    return new LlamaRnLLM()
   }
   throw new LLMError("RUNTIME", `Unknown EXPO_PUBLIC_LLM "${mode}"`)
 }

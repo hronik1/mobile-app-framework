@@ -4,6 +4,7 @@ import type { Root } from "test-renderer"
 
 import { AssistantCard } from "../../src/components/AssistantCard"
 import { FakeLLM } from "../../src/llm/fake"
+import { LlamaRnLLM } from "../../src/llm/llama-rn"
 import { createLLM, LLMProvider } from "../../src/llm/provider"
 import { LLMError } from "../../src/llm/types"
 import { render } from "./render"
@@ -126,9 +127,9 @@ describe("AssistantCard", () => {
 })
 
 describe("createLLM", () => {
-  test("fake is the default and llama is rejected until it exists", () => {
+  test("fake is the default and llama returns LlamaRnLLM", () => {
     expect(createLLM("fake")).toBeInstanceOf(FakeLLM)
-    expect(() => createLLM("llama")).toThrow(LLMError)
+    expect(createLLM("llama")).toBeInstanceOf(LlamaRnLLM)
     expect(() => createLLM("other")).toThrow(LLMError)
   })
 })
