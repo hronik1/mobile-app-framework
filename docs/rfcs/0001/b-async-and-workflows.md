@@ -66,18 +66,19 @@ from framework_core.async_ import Event, event_type, publish, handler
 event_type("item.created", max_attempts=8)
 event_type("report.build", max_attempts=3, timeout=600, queue="slow", concurrency=2)
 
+
 # In a request, inside the same session as the domain write:
 def create_item(session: Session, item_in: ItemCreate) -> Item:
-	item = Item.model_validate(item_in)
-	session.add(item)
-	publish(session, Event(type="item.created", payload={"item_id": str(item.id)}))
-	session.commit()
-	return item
+    item = Item.model_validate(item_in)
+    session.add(item)
+    publish(session, Event(type="item.created", payload={"item_id": str(item.id)}))
+    session.commit()
+    return item
+
 
 # In a handler module that the worker imports:
 @handler("item.created")
-def index_item(event: Event, session: Session) -> None:
-	...
+def index_item(event: Event, session: Session) -> None: ...
 ```
 
 Handler configuration is minimal. Settings live on the event type, because `attempts` counts retries of the whole row.
@@ -123,6 +124,19 @@ Scheduled jobs enqueue outbox rows on a cron, so retries, dead-lettering, and tr
 
 Decision: the in-worker scheduler. Both options call the same `publish()`.
 
+```python
+@schedule("0 3 * * *")  # above @handler; five fields, UTC
+@handler("sessions.purge")
+def purge_sessions(event: Event, session: Session) -> None: ...
+```
+
+- The job name is the event type. The payload is `{"scheduled_for": "<ISO 8601 time>"}`, and the key is `<job>:YYYY-MM-DDTHH:MMZ`.
+- On taking the lock, the scheduler publishes the latest past run unless it already exists. A new schedule therefore runs once when it is first deployed.
+- It looks back just under 7 days, the retention of done rows. An older missed run is skipped, because its key may be free again.
+- A dead-lettered run is not published again.
+- The lock is held by a database session, so the worker must not connect through a transaction-mode pooler.
+- `publish()` returns `None` when the `dedupe_key` already exists.
+
 ### Durable workflows
 
 | | Temporal | Conductor OSS (Orkes) |
@@ -149,9 +163,14 @@ Interface boundary. The framework exposes only how to start and observe workflow
 ```python
 from framework_core.workflows import start_workflow
 
+
 @handler("signup.completed")
 def start_onboarding(event: Event, session: Session) -> None:
-	start_workflow("OnboardUser", {"user_id": event.payload["user_id"]}, workflow_id=f"onboard-{event.id}")
+    start_workflow(
+        "OnboardUser",
+        {"user_id": event.payload["user_id"]},
+        workflow_id=f"onboard-{event.id}",
+    )
 ```
 
 `start_workflow` uses the event id as the workflow id with `id_reuse_policy=REJECT_DUPLICATE`, and treats "already started" as success. Redelivery of the outbox event then starts one workflow. Activities are at least once, like handlers, and need idempotency keys. A move to Conductor rewrites `app/workflows/`. Call sites do not change.
