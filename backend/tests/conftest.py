@@ -34,6 +34,7 @@ __all__ = ["flags"]
 settings.FLAGS_PROVIDER = "none"
 settings.CACHE_BACKEND = "in_process"
 settings.STORAGE_BACKEND = "memory"
+settings.TEMPORAL_ENABLED = False
 
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
