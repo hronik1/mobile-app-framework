@@ -85,12 +85,54 @@ describe("FakeLLM", () => {
 
   test("stops before a stop sequence that spans tokens", async () => {
     const llm = await loaded({
-      defaultTokens: ["Hello", " wor", "ld", "<|end|>", "ignored"],
+      defaultTokens: ["Hello", " wor", "ld<|", "end|>", "ignored"],
     })
     const text = (await collect(llm.generate("x", { stop: ["<|end|>"] })))
       .map((t) => t.text)
       .join("")
     expect(text).toBe("Hello world")
+  })
+
+  test("drops tokens after a stop sequence that ends inside a token", async () => {
+    const llm = await loaded({
+      defaultTokens: ["foo<|end|>", "bar"],
+    })
+    const iterator = llm
+      .generate("x", { stop: ["<|end|>"] })
+      [Symbol.asyncIterator]()
+    expect(await iterator.next()).toEqual({
+      done: false,
+      value: { text: "foo", index: 0 },
+    })
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+    expect((await collect(llm.generate("x"))).map((t) => t.text)).toEqual([
+      "foo<|end|>",
+      "bar",
+    ])
+  })
+
+  test("a second next after IDLE_TIMEOUT ends the generation", async () => {
+    const llm = await loaded({ defaultTokens: ["a", "b"] })
+    const iterator = llm
+      .generate("x", { idleTimeoutMs: 20 })
+      [Symbol.asyncIterator]()
+    expect((await iterator.next()).done).toBe(false)
+    await Bun.sleep(60)
+    await expect(iterator.next()).rejects.toMatchObject({
+      code: "IDLE_TIMEOUT",
+    })
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+  })
+
+  test("return resolves a next that is waiting on a long token delay", async () => {
+    const llm = await loaded({ defaultTokens: ["a", "b"], tokenDelayMs: 5000 })
+    const iterator = llm.generate("x")[Symbol.asyncIterator]()
+    const pending = iterator.next()
+    await Bun.sleep(5)
+    const started = performance.now()
+    await iterator.return?.()
+    expect(await pending).toEqual({ done: true, value: undefined })
+    expect(performance.now() - started).toBeLessThan(200)
   })
 
   test("waits tokenDelayMs before each token", async () => {
