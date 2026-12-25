@@ -1,5 +1,3 @@
-"""In-memory view of the spans, logs, and metrics the app produces."""
-
 import json
 import logging
 from collections.abc import Generator
@@ -16,7 +14,6 @@ _exporter: InMemorySpanExporter | None = None
 
 
 def span_exporter() -> InMemorySpanExporter:
-    """The one exporter on the global tracer provider, emptied."""
     global _exporter
     if _exporter is None:
         _exporter = InMemorySpanExporter()
@@ -27,7 +24,6 @@ def span_exporter() -> InMemorySpanExporter:
 
 @contextmanager
 def json_logs() -> Generator[list[dict[str, Any]]]:
-    """Parsed JSON log lines, formatted at emit time like the stdout handler."""
     lines: list[dict[str, Any]] = []
     formatter = JsonFormatter()
 
@@ -48,7 +44,6 @@ def json_logs() -> Generator[list[dict[str, Any]]]:
 
 
 def metric_points(name: str) -> list[Any]:
-    """Data points of one metric. Needs the OTLP endpoint to be unset."""
     reader = setup("tests").local_reader
     assert reader is not None, "unset OTEL_EXPORTER_OTLP_ENDPOINT for tests"
     data = reader.get_metrics_data()
@@ -65,7 +60,6 @@ def metric_points(name: str) -> list[Any]:
 
 
 def assert_errors_without(spans: InMemorySpanExporter, secret: str) -> None:
-    """Some span failed, and none of them holds `secret`."""
     finished = spans.get_finished_spans()
     assert any(s.status.status_code is StatusCode.ERROR for s in finished)
     assert not [s.name for s in finished if secret in s.to_json()]

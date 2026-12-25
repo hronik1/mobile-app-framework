@@ -27,10 +27,8 @@ function attribute(attributes: Attribute[] | undefined, key: string): string {
 	return attributes?.find((a) => a.key === key)?.value.stringValue ?? "";
 }
 
-/** Read the collector's file export: one OTLP JSON object per line. */
 export function parseSpans(jsonl: string): Span[] {
 	const spans: Span[] = [];
-	// The text after the last newline is a line the collector is still writing.
 	for (const line of jsonl.split("\n").slice(0, -1)) {
 		if (!line.trim()) continue;
 		for (const resource of (JSON.parse(line) as Export).resourceSpans ?? []) {
@@ -53,7 +51,6 @@ export function parseSpans(jsonl: string): Span[] {
 	return spans;
 }
 
-/** Whether `ancestor` is on the parent chain of `span`. */
 function descendsFrom(spans: Span[], span: Span, ancestor: Span): boolean {
 	const byId = new Map(spans.map((s) => [s.spanId, s]));
 	const seen = new Set<string>();
@@ -64,7 +61,6 @@ function descendsFrom(spans: Span[], span: Span, ancestor: Span): boolean {
 	return false;
 }
 
-/** What is missing for one trace to cover the request, the outbox insert, and the worker handler. */
 export function traceProblems(spans: Span[], traceId: string): string[] {
 	const trace = spans.filter((span) => span.traceId === traceId);
 	const server = trace.find((span) => span.service === "backend" && span.kind === SPAN_KIND_SERVER);
@@ -91,7 +87,6 @@ async function post(url: string, init: RequestInit): Promise<unknown> {
 	return response.json();
 }
 
-/** Create an item, which publishes item.created, under a new trace. Returns the trace id. */
 async function createTracedItem(baseUrl: string, username: string, password: string): Promise<string> {
 	const api = `${baseUrl}/api/v1`;
 	const token = (await post(`${api}/login/access-token`, { body: new URLSearchParams({ username, password }) })) as {
@@ -111,7 +106,6 @@ async function createTracedItem(baseUrl: string, username: string, password: str
 
 export type TraceCheck = { baseUrl: string; username: string; password: string; exportFile: string; timeoutMs: number };
 
-/** Send one request and wait until the collector has its whole trace. Returns the problems. */
 export async function checkTrace(check: TraceCheck): Promise<string[]> {
 	let traceId: string;
 	try {

@@ -22,5 +22,4 @@ class User(UserBase, table=True):
     items: list[Item] = Relationship(back_populates="owner", cascade_delete=True)
 
 
-# Import Item after User is defined, so the relationship resolves.
 import_module("app.resources.item.models")

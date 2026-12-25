@@ -3,7 +3,6 @@
 set -e
 set -x
 
-# Settings reads .env, which is gitignored. Fall back to the committed example.
 [ -f .env ] || cp .env.example .env
 
 cd backend

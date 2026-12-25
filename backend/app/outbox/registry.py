@@ -15,8 +15,6 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 
 @dataclass(frozen=True)
 class Event:
-    """An outbox event. `id` is None until `publish()` assigns or stores it."""
-
     type: str
     payload: dict[str, Any] = field(default_factory=dict)
     id: uuid.UUID | None = None
@@ -38,7 +36,6 @@ class HandlerFn(Protocol):
     __module__: str
     __qualname__: str
 
-    # Positional-only, so a handler may name an unused argument `_session`.
     def __call__(self, event: Event, session: Session, /) -> None: ...
 
 
@@ -67,7 +64,6 @@ def event_type(
     queue: str = DEFAULT_QUEUE,
     concurrency: int | None = None,
 ) -> EventType:
-    """Declare settings for an event type. See Appendix B, Python interface."""
     if max_attempts < 1:
         raise ValueError(f"max_attempts for {name!r} must be at least 1")
     if timeout <= 0:
@@ -80,7 +76,6 @@ def event_type(
 
 
 def settings_for(name: str) -> EventType:
-    """Settings of an event type, or the defaults if it was not declared."""
     return _event_types.get(name) or EventType(name)
 
 
@@ -89,7 +84,6 @@ def handler_name(fn: HandlerFn) -> str:
 
 
 def handler(name: str) -> Callable[[HandlerFn], HandlerFn]:
-    """Register a function to handle events of type `name`."""
 
     def register(fn: HandlerFn) -> HandlerFn:
         registered = _handlers.setdefault(name, [])
@@ -103,10 +97,6 @@ def handler(name: str) -> Callable[[HandlerFn], HandlerFn]:
 
 
 def schedule(expression: str) -> Callable[[HandlerFn], HandlerFn]:
-    """Enqueue the handler's event type on a five-field UTC cron.
-
-    Put it above `@handler`. The worker's scheduler publishes the job.
-    """
     cron = parse_cron(expression)
 
     def register(fn: HandlerFn) -> HandlerFn:
@@ -134,7 +124,6 @@ def handlers_for(name: str) -> list[Handler]:
 
 
 def reset_registry() -> None:
-    """Forget every declaration and handler. For tests."""
     _event_types.clear()
     _handlers.clear()
     _schedules.clear()

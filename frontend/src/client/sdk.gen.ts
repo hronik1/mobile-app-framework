@@ -21,8 +21,6 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 export class LoginService {
     /**
      * Login Access Token
-     *
-     * OAuth2 compatible token login, get an access token for future requests
      */
     public static loginAccessToken<ThrowOnError extends boolean = true>(options: Options<loginLoginAccessTokenData, ThrowOnError>) {
         return (options.client ?? client).post<loginLoginAccessTokenResponses, loginLoginAccessTokenErrors, ThrowOnError>({
@@ -39,8 +37,6 @@ export class LoginService {
     
     /**
      * Test Token
-     *
-     * Test access token
      */
     public static testToken<ThrowOnError extends boolean = true>(options?: Options<loginTestTokenData, ThrowOnError>) {
         return (options?.client ?? client).post<loginTestTokenResponses, unknown, ThrowOnError>({
@@ -53,8 +49,6 @@ export class LoginService {
     
     /**
      * Recover Password
-     *
-     * Password Recovery
      */
     public static recoverPassword<ThrowOnError extends boolean = true>(options: Options<loginRecoverPasswordData, ThrowOnError>) {
         return (options.client ?? client).post<loginRecoverPasswordResponses, loginRecoverPasswordErrors, ThrowOnError>({
@@ -66,8 +60,6 @@ export class LoginService {
     
     /**
      * Reset Password
-     *
-     * Reset password
      */
     public static resetPassword<ThrowOnError extends boolean = true>(options: Options<loginResetPasswordData, ThrowOnError>) {
         return (options.client ?? client).post<loginResetPasswordResponses, loginResetPasswordErrors, ThrowOnError>({
@@ -83,8 +75,6 @@ export class LoginService {
     
     /**
      * Recover Password Html Content
-     *
-     * HTML Content for Password Recovery
      */
     public static recoverPasswordHtmlContent<ThrowOnError extends boolean = true>(options: Options<loginRecoverPasswordHtmlContentData, ThrowOnError>) {
         return (options.client ?? client).post<loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordHtmlContentErrors, ThrowOnError>({
@@ -99,8 +89,6 @@ export class LoginService {
 export class MetaService {
     /**
      * Read Meta
-     *
-     * What a client needs at launch. Signing in is optional.
      */
     public static readMeta<ThrowOnError extends boolean = true>(options?: Options<metaReadMetaData, ThrowOnError>) {
         return (options?.client ?? client).get<metaReadMetaResponses, unknown, ThrowOnError>({
@@ -115,8 +103,6 @@ export class MetaService {
 export class UsersService {
     /**
      * Read Users
-     *
-     * Retrieve users.
      */
     public static readUsers<ThrowOnError extends boolean = true>(options?: Options<usersReadUsersData, ThrowOnError>) {
         return (options?.client ?? client).get<usersReadUsersResponses, usersReadUsersErrors, ThrowOnError>({
@@ -129,8 +115,6 @@ export class UsersService {
     
     /**
      * Create User
-     *
-     * Create new user.
      */
     public static createUser<ThrowOnError extends boolean = true>(options: Options<usersCreateUserData, ThrowOnError>) {
         return (options.client ?? client).post<usersCreateUserResponses, usersCreateUserErrors, ThrowOnError>({
@@ -147,8 +131,6 @@ export class UsersService {
     
     /**
      * Delete User Me
-     *
-     * Delete own user.
      */
     public static deleteUserMe<ThrowOnError extends boolean = true>(options?: Options<usersDeleteUserMeData, ThrowOnError>) {
         return (options?.client ?? client).delete<usersDeleteUserMeResponses, unknown, ThrowOnError>({
@@ -161,8 +143,6 @@ export class UsersService {
     
     /**
      * Read User Me
-     *
-     * Get current user.
      */
     public static readUserMe<ThrowOnError extends boolean = true>(options?: Options<usersReadUserMeData, ThrowOnError>) {
         return (options?.client ?? client).get<usersReadUserMeResponses, unknown, ThrowOnError>({
@@ -175,8 +155,6 @@ export class UsersService {
     
     /**
      * Update User Me
-     *
-     * Update own user.
      */
     public static updateUserMe<ThrowOnError extends boolean = true>(options: Options<usersUpdateUserMeData, ThrowOnError>) {
         return (options.client ?? client).patch<usersUpdateUserMeResponses, usersUpdateUserMeErrors, ThrowOnError>({
@@ -193,8 +171,6 @@ export class UsersService {
     
     /**
      * Update Password Me
-     *
-     * Update own password.
      */
     public static updatePasswordMe<ThrowOnError extends boolean = true>(options: Options<usersUpdatePasswordMeData, ThrowOnError>) {
         return (options.client ?? client).patch<usersUpdatePasswordMeResponses, usersUpdatePasswordMeErrors, ThrowOnError>({
@@ -211,8 +187,6 @@ export class UsersService {
     
     /**
      * Register User
-     *
-     * Create new user without the need to be logged in.
      */
     public static registerUser<ThrowOnError extends boolean = true>(options: Options<usersRegisterUserData, ThrowOnError>) {
         return (options.client ?? client).post<usersRegisterUserResponses, usersRegisterUserErrors, ThrowOnError>({
@@ -228,8 +202,6 @@ export class UsersService {
     
     /**
      * Delete User
-     *
-     * Delete a user.
      */
     public static deleteUser<ThrowOnError extends boolean = true>(options: Options<usersDeleteUserData, ThrowOnError>) {
         return (options.client ?? client).delete<usersDeleteUserResponses, usersDeleteUserErrors, ThrowOnError>({
@@ -242,8 +214,6 @@ export class UsersService {
     
     /**
      * Read User By Id
-     *
-     * Get a specific user by id.
      */
     public static readUserById<ThrowOnError extends boolean = true>(options: Options<usersReadUserByIdData, ThrowOnError>) {
         return (options.client ?? client).get<usersReadUserByIdResponses, usersReadUserByIdErrors, ThrowOnError>({
@@ -256,8 +226,6 @@ export class UsersService {
     
     /**
      * Update User
-     *
-     * Update a user.
      */
     public static updateUser<ThrowOnError extends boolean = true>(options: Options<usersUpdateUserData, ThrowOnError>) {
         return (options.client ?? client).patch<usersUpdateUserResponses, usersUpdateUserErrors, ThrowOnError>({
@@ -276,8 +244,6 @@ export class UsersService {
 export class UtilsService {
     /**
      * Test Email
-     *
-     * Test emails.
      */
     public static testEmail<ThrowOnError extends boolean = true>(options: Options<utilsTestEmailData, ThrowOnError>) {
         return (options.client ?? client).post<utilsTestEmailResponses, utilsTestEmailErrors, ThrowOnError>({
@@ -303,8 +269,6 @@ export class UtilsService {
 export class ItemsService {
     /**
      * Read Items
-     *
-     * Retrieve items.
      */
     public static readItems<ThrowOnError extends boolean = true>(options?: Options<itemsReadItemsData, ThrowOnError>) {
         return (options?.client ?? client).get<itemsReadItemsResponses, itemsReadItemsErrors, ThrowOnError>({
@@ -317,8 +281,6 @@ export class ItemsService {
     
     /**
      * Create Item
-     *
-     * Create new item.
      */
     public static createItem<ThrowOnError extends boolean = true>(options: Options<itemsCreateItemData, ThrowOnError>) {
         return (options.client ?? client).post<itemsCreateItemResponses, itemsCreateItemErrors, ThrowOnError>({
@@ -335,8 +297,6 @@ export class ItemsService {
     
     /**
      * Delete Item
-     *
-     * Delete an item.
      */
     public static deleteItem<ThrowOnError extends boolean = true>(options: Options<itemsDeleteItemData, ThrowOnError>) {
         return (options.client ?? client).delete<itemsDeleteItemResponses, itemsDeleteItemErrors, ThrowOnError>({
@@ -349,8 +309,6 @@ export class ItemsService {
     
     /**
      * Read Item
-     *
-     * Get item by ID.
      */
     public static readItem<ThrowOnError extends boolean = true>(options: Options<itemsReadItemData, ThrowOnError>) {
         return (options.client ?? client).get<itemsReadItemResponses, itemsReadItemErrors, ThrowOnError>({
@@ -363,8 +321,6 @@ export class ItemsService {
     
     /**
      * Update Item
-     *
-     * Update an item.
      */
     public static updateItem<ThrowOnError extends boolean = true>(options: Options<itemsUpdateItemData, ThrowOnError>) {
         return (options.client ?? client).put<itemsUpdateItemResponses, itemsUpdateItemErrors, ThrowOnError>({
@@ -383,8 +339,6 @@ export class ItemsService {
 export class PrivateService {
     /**
      * Create User
-     *
-     * Create a new user.
      */
     public static createUser<ThrowOnError extends boolean = true>(options: Options<privateCreateUserData, ThrowOnError>) {
         return (options.client ?? client).post<privateCreateUserResponses, privateCreateUserErrors, ThrowOnError>({

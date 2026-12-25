@@ -1,10 +1,3 @@
-"""Five-field cron expressions in UTC, at minute resolution.
-
-Fields are minute, hour, day of month, month, and day of week (0 or 7 is
-Sunday). Each takes `*`, numbers, ranges, lists, and steps on `*` or a range.
-Names such as `MON` and macros such as `@daily` are not supported.
-"""
-
 import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +20,6 @@ class Cron:
             return False
         in_month = day.day in self.days
         in_week = day.isoweekday() % 7 in self.weekdays
-        # As in Vixie cron: when both day fields are restricted, either one matches.
         return (in_month or in_week) if self.either_day else (in_month and in_week)
 
     def matches(self, when: datetime) -> bool:
@@ -39,7 +31,6 @@ class Cron:
         )
 
     def latest(self, now: datetime, within: timedelta) -> datetime | None:
-        """The last matching minute at or before `now`, no older than `within`."""
         end = _as_utc(now)
         start = end - within
         day = end.date()

@@ -6,7 +6,6 @@ import { run } from "./proc";
 
 type Asset = { url: string; sha256: string; archive: boolean };
 
-/** Pinned lint binaries that `./verify migrations` mounts into the backend container. */
 const TOOLS: Record<string, Record<string, Asset>> = {
 	squawk: {
 		x64: {
@@ -40,7 +39,6 @@ async function sha256(path: string): Promise<string> {
 		.digest("hex");
 }
 
-/** Download pinned squawk and oasdiff into gitignored `verify-out/tools/`, checked against sha256. */
 export async function ensureTools(root: string, log: string): Promise<string> {
 	const cpu = arch() === "arm64" ? "arm64" : "x64";
 	const dir = `${root}/verify-out/tools/linux-${cpu}`;

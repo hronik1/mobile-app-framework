@@ -58,11 +58,6 @@ optional_oauth2 = OAuth2PasswordBearer(
 def get_optional_user(
     session: SessionDep, token: Annotated[str | None, Depends(optional_oauth2)]
 ) -> User | None:
-    """The signed-in user, or None for a missing or unusable token.
-
-    For routes that answer anonymous callers too, so an expired session does not
-    fail them. Never use it to guard data.
-    """
     if token is None:
         return None
     try:

@@ -10,7 +10,6 @@ export default defineConfig({
     {
       name: "@hey-api/sdk",
       operations: {
-        // NOTE: this doesn't allow tree-shaking
         strategy: "byTags",
         methods: "static",
         containerName: "{{name}}Service",

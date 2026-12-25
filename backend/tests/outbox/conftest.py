@@ -18,7 +18,6 @@ def clean_registry() -> Generator[None]:
 def clean_committed_rows(
     request: pytest.FixtureRequest, worker_engine: Engine
 ) -> Generator[None]:
-    """Tests that commit through worker_engine skip the db fixture's cleanup."""
     yield
     if request.node.get_closest_marker("commits"):
         _truncate(str(worker_engine.url.database))

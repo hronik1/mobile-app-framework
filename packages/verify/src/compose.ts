@@ -10,12 +10,6 @@ const SECRET_BYTES = 32;
 const RUN_ID_BYTES = 3;
 const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
 
-/**
- * A compose stack private to one layer run. It uses its own project name, image
- * tag, and unpublished ports (except one ephemeral port for the API), so it
- * never touches the dev stack, another worktree's run, or a concurrent run in
- * the same worktree.
- */
 export class Stack {
 	readonly project: string;
 	readonly env: Record<string, string>;
@@ -51,7 +45,6 @@ export class Stack {
 		return result;
 	}
 
-	/** Build the backend image and start the named services, waiting for health checks. */
 	async up(services: string[]): Promise<void> {
 		if (!(await dockerReachable())) {
 			throw new SetupError("Docker is not reachable. Run ./verify doctor");
@@ -63,7 +56,6 @@ export class Stack {
 		await this.must(["up", "-d", "--wait", ...services], `compose up ${services.join(" ")}`);
 	}
 
-	/** Remove the stack's containers, volumes, and networks. Runs at most once per stack. */
 	down(): Promise<void> {
 		this.downPromise ??= this.compose([...ALL_PROFILES, "down", "-v", "--remove-orphans"]).then(() => {
 			live.delete(this);
@@ -76,11 +68,6 @@ export class Stack {
 const live = new Set<Stack>();
 let handlingSignal = false;
 
-/**
- * On SIGINT or SIGTERM, stop the running commands, tear down every live stack,
- * and exit with 128 plus the signal number. Without this, the default signal
- * exit skips the `finally` blocks that call `down()`.
- */
 async function onSignal(signal: keyof typeof SIGNAL_EXIT): Promise<void> {
 	if (handlingSignal) return;
 	handlingSignal = true;
@@ -102,7 +89,6 @@ function removeSignalTeardown(): void {
 	process.off("SIGTERM", onTerminate);
 }
 
-/** Values from .env.example, with every `changethis` placeholder replaced by a fresh random secret. */
 function stackEnv(root: string): Record<string, string> {
 	const env: Record<string, string> = {};
 	for (const raw of readFileSync(`${root}/.env.example`, "utf8").split("\n")) {

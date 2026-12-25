@@ -69,7 +69,8 @@ def test_list_owned_pages_newest_first(db: Session) -> None:
     owner = create_random_user(db)
     items = [_item(db, owner) for _ in range(3)]
     for i, item in enumerate(items):
-        item.created_at = item.created_at.replace(year=2020 + i)  # type: ignore[union-attr]
+        assert item.created_at is not None
+        item.created_at = item.created_at.replace(year=2020 + i)
         db.add(item)
     db.flush()
     rows, count = ItemRepository(db).list_owned(owner, skip=1, limit=1)

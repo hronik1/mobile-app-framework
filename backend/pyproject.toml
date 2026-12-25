@@ -48,6 +48,8 @@ build-backend = "hatchling.build"
 
 [tool.mypy]
 strict = true
+plugins = ["pydantic.mypy"]
+untyped_calls_exclude = ["valkey.client.Pipeline"]
 exclude = ["venv", ".venv", "alembic"]
 
 [tool.ruff]

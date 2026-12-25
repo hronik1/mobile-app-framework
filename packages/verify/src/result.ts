@@ -9,11 +9,6 @@ export type LayerResult = { layer: string; outcome: Outcome; seconds: number };
 
 export type ExitCode = 0 | 1 | 2 | 3;
 
-/**
- * 2 if any layer had a setup error, otherwise 1 if any check failed or a
- * required layer was skipped (unless allowSkip), otherwise 3 on an eval
- * regression, otherwise 0. A skip is never a pass.
- */
 export function exitCode(results: LayerResult[], allowSkip: boolean): ExitCode {
 	const kinds = results.map((r) => r.outcome);
 	if (kinds.some((o) => o.kind === "setup")) return 2;
@@ -27,7 +22,6 @@ const NAME_WIDTH = 11;
 const STATUS_WIDTH = 6;
 
 function line(name: string, status: string, rest: string): string {
-	// A multi-layer label such as "backend api" is wider than NAME_WIDTH, so keep at least one space before the status.
 	const width = Math.max(NAME_WIDTH, name.length + 1);
 	return `verify ${name.padEnd(width)}${status.padEnd(STATUS_WIDTH)}${rest}`;
 }

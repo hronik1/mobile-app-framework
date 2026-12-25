@@ -21,14 +21,11 @@ def at(month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
         ("0 9-17 * * *", at(1, 1, 17), at(1, 1, 18)),
         ("0,30 0 * * *", at(1, 1, 0, 30), at(1, 1, 0, 15)),
         ("0 0 * 3,6-7 *", at(7, 4), at(8, 4)),
-        # 2027-01-01 is a Friday, 2027-01-03 a Sunday.
         ("0 0 * * 0", at(1, 3), at(1, 1)),
         ("0 0 * * 7", at(1, 3), at(1, 1)),
         ("0 0 * * 1-5", at(1, 1), at(1, 3)),
-        # Both day fields restricted: the 13th or any Friday.
         ("0 0 13 * 5", at(1, 13), at(1, 14)),
         ("0 0 13 * 5", at(1, 1), at(1, 2)),
-        # A day field starting with * does not widen the other one.
         ("0 0 */2 * 5", at(1, 1), at(1, 3)),
         ("0 0 13 * *", at(1, 13), at(1, 1)),
     ],

@@ -1,5 +1,3 @@
-"""Behavior tests for scripts/check-config-boundary.py."""
-
 import importlib.util
 import subprocess
 import sys

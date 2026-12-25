@@ -6,7 +6,6 @@ import type { Outcome } from "./result";
 
 const COVERAGE_GATE_MISSED = /Required test coverage of \d+% not reached/;
 
-/** ruff, then pytest with xdist inside the backend image, against a private Postgres. */
 export async function backend(ctx: LayerContext): Promise<Outcome> {
 	const testDbEnv = `${ctx.root}/verify-out/test-db.env`;
 	const out = `${ctx.root}/verify-out`;
@@ -17,8 +16,6 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 	try {
 		await stack.up(["db", "mailpit", "valkey", "minio"]);
 		await stack.must(["run", "--rm", "minio-init"], "storage bucket setup");
-		// Test DB role setup needs the superuser and migrator passwords, which the
-		// backend service does not get. Pass them in a file only this run mounts.
 		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
 		await Bun.write(testDbEnv, names.map((n) => [n, stack.env[n] ?? ""].join("=")).join(String.fromCharCode(10)), { mode: 0o644 });
 		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
@@ -28,10 +25,8 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			"--no-deps",
 			"--user",
 			uid,
-			// The image already holds the app code. Tests are not in the image.
 			"-v",
 			`${ctx.root}/backend/tests:/app/backend/tests:ro`,
-			// A test compares the flags file with the registry.
 			"-v",
 			`${ctx.root}/ops/deploy/flags:/app/ops/deploy/flags:ro`,
 			"-v",

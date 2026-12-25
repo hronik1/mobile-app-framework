@@ -11,9 +11,6 @@ router = APIRouter(prefix="/meta", tags=["meta"])
 
 @router.get("")
 def read_meta(user: OptionalUser) -> MetaPublic:
-    """
-    What a client needs at launch. Signing in is optional.
-    """
     context = None
     if user:
         context = EvaluationContext(

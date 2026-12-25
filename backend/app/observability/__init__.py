@@ -1,8 +1,3 @@
-"""OpenTelemetry setup and JSON logs for the backend and the worker.
-
-See docs/rfcs/0001/h-platform-services.md#logs-metrics-and-traces-with-opentelemetry.
-"""
-
 from app.observability.logs import configure_logging
 from app.observability.requests import RequestContextMiddleware
 from app.observability.setup import (

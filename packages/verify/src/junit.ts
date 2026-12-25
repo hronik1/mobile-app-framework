@@ -14,7 +14,6 @@ function unescapeXml(text: string): string {
 		.replaceAll("&amp;", "&");
 }
 
-/** Read pass and fail counts from a JUnit XML report (pytest and bun test both write one). */
 export function parseJunit(xml: string): JunitCounts {
 	const failures: string[] = [];
 	let total = 0;

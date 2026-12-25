@@ -99,8 +99,6 @@ class _Overrides(TypedDict, total=False):
 
 
 class RunningWorker:
-    """A Worker running in a thread, stopped on exit."""
-
     def __init__(self, engine: Engine, **config: Unpack[_Overrides]) -> None:
         settings: _Overrides = {
             "poll_interval": 0.05,

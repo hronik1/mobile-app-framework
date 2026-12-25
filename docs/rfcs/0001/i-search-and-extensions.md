@@ -8,11 +8,16 @@ Shape, per searchable resource:
 
 ```python
 class NoteIndex(SearchIndex[Note]):
-	name = "notes"
-	mapping = {"title": "text", "body": "text", "owner_id": "keyword", "updated_at": "date"}
+    name = "notes"
+    mapping = {
+        "title": "text",
+        "body": "text",
+        "owner_id": "keyword",
+        "updated_at": "date",
+    }
 
-	def document(self, note: Note) -> dict: ...
-	def version(self, note: Note) -> int: ...  # from updated_at
+    def document(self, note: Note) -> dict: ...
+    def version(self, note: Note) -> int: ...  # from updated_at
 ```
 
 The template tables have `created_at` only (`Item`, `User`). A searchable resource adds `updated_at`, and the scaffold gets a `--search` flag that does so.

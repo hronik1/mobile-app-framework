@@ -38,7 +38,6 @@ describe("items", () => {
 		const { token } = await signUp();
 		const result = await ItemsService.createItem({
 			...auth(token),
-			// The generated type requires a title. Send an invalid body on purpose.
 			body: JSON.parse("{}"),
 			throwOnError: false,
 		});

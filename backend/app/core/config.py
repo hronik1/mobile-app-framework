@@ -6,7 +6,6 @@ from pydantic import (
     Field,
     HttpUrl,
     PostgresDsn,
-    computed_field,
     field_validator,
     model_validator,
 )
@@ -17,29 +16,23 @@ from app.core.versions import parse_version
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        # Use top level .env file (one level above ./backend/)
         env_file="../.env",
         env_ignore_empty=True,
         extra="ignore",
     )
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str
-    # 60 minutes * 24 hours * 8 days = 8 days
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
     FASTAPI_ENV: Literal["development"] | None = None
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
-    # Base URL of the OpenTelemetry Collector (OTLP/HTTP). Unset exports nothing.
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
     OTEL_SERVICE_NAME: str | None = None
-    # "none" gives every feature flag its default. compose.yml sets "flagd".
     FLAGS_PROVIDER: Literal["flagd", "none"] = "none"
     FLAGD_HOST: str = "localhost"
-    # flagd's sync port. The backend evaluates flags in process.
     FLAGD_PORT: int = 8015
-    # Apps older than this get 426. MAJOR.MINOR.PATCH.
     MIN_SUPPORTED_APP_VERSION: str = "0.0.0"
 
     @field_validator("MIN_SUPPORTED_APP_VERSION")
@@ -101,7 +94,6 @@ class Settings(BaseSettings):
 
     EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 48
 
-    @computed_field  # type: ignore[prop-decorator]
     @property
     def emails_enabled(self) -> bool:
         return bool(self.SMTP_HOST and self.EMAILS_FROM_EMAIL)
@@ -138,4 +130,4 @@ class Settings(BaseSettings):
         return self
 
 
-settings = Settings()  # type: ignore # ty: ignore[unused-ignore-comment]
+settings = Settings()

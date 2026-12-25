@@ -12,10 +12,6 @@ SetFlags = Callable[[Mapping[str, Any]], None]
 
 @pytest.fixture
 def flags() -> Generator[SetFlags]:
-    """Set flag values for one test: `flags({"welcome_banner": "Hi"})`.
-
-    Pass an `InMemoryFlag` as a value to control targeting.
-    """
 
     def set_flags(values: Mapping[str, Any]) -> None:
         unknown = values.keys() - {flag.key for flag in FLAGS}

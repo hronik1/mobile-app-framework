@@ -22,7 +22,6 @@ describe("users", () => {
 			throwOnError: false,
 		});
 		expect(result.status).toBe(400);
-		// The OpenAPI schema does not declare this 400, so its generated type is wrong.
 		const body: unknown = result.error;
 		expect(body).toEqual({ detail: "Incorrect email or password" });
 	});

@@ -5,7 +5,6 @@ export const EXPECTED_WORKERS = 2;
 
 export type WorkerState = { id: string; running: boolean; restarts: number; startedAt: string };
 
-/** Parse `docker inspect --format '{{.Id}} {{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}'` output, one line per container. */
 export function parseWorkerInspect(output: string): WorkerState[] {
 	const workers: WorkerState[] = [];
 	for (const line of output.split("\n")) {
@@ -32,12 +31,10 @@ function problems(workers: WorkerState[], when: string): string[] {
 	return found;
 }
 
-/** Check the worker replicas before pytest: 2 containers, each running and never restarted. */
 export function checkWorkersBefore(workers: WorkerState[]): string[] {
 	return problems(workers, "before pytest");
 }
 
-/** Check that the same worker replicas ran through pytest without stopping, restarting, or being replaced. */
 export function checkWorkersAfter(before: WorkerState[], after: WorkerState[]): string[] {
 	const found = problems(after, "after pytest");
 	const afterById = new Map(after.map((worker) => [worker.id, worker]));
@@ -57,7 +54,6 @@ export function checkWorkersAfter(before: WorkerState[], after: WorkerState[]): 
 	return found;
 }
 
-/** List the stack's worker containers, including stopped ones, and inspect their state. */
 export async function inspectWorkers(compose: (args: string[]) => Promise<Run>): Promise<WorkerState[]> {
 	const listed = await compose(["ps", "-a", "--quiet", "worker"]);
 	const ids = listed.out

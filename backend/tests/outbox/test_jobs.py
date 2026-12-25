@@ -1,5 +1,3 @@
-"""Jobs without a domain write: standalone, delayed, and deduplicated."""
-
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -89,8 +87,6 @@ def test_concurrent_publishes_of_one_key_insert_one_row(worker_engine: Engine) -
 
 
 def test_racing_publishes_of_one_event_do_not_raise(worker_engine: Engine) -> None:
-    # The primary-key collision needs both inserts in flight at once, which only
-    # happens in some rounds. Without the fix it fails a few percent of them.
     rounds = 300
     barrier = threading.Barrier(2, timeout=10)
 

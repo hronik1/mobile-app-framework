@@ -1,10 +1,3 @@
-"""Cron scheduler that runs inside the worker.
-
-Every worker runs one. The one that holds a Postgres session advisory lock
-publishes the scheduled jobs, so retries and dead-lettering match any event.
-See docs/rfcs/0001/b-async-and-workflows.md#jobs-without-a-domain-write-and-scheduled-jobs.
-"""
-
 import logging
 import threading
 import uuid
@@ -24,18 +17,10 @@ logger = logging.getLogger(__name__)
 
 LOCK_NAME = "app.outbox.scheduler"
 TICK_SECONDS = 1.0
-# A missed run older than this is skipped. Retention deletes a done row, and
-# frees its dedupe key, after DONE_RETENTION, so looking further back could run
-# a job twice.
 CATCH_UP_WINDOW = DONE_RETENTION - timedelta(hours=1)
 
 
 class Scheduler:
-    """Publishes the latest due run of each schedule while it holds the lock.
-
-    `now` returns a timezone-aware time. Tests pass a fake clock.
-    """
-
     def __init__(
         self,
         engine: Engine,
@@ -51,11 +36,9 @@ class Scheduler:
         self._published: dict[Schedule, datetime] = {}
 
     def run(self, stop: threading.Event) -> None:
-        """Tick until `stop` is set, then release the lock."""
         try:
             while not stop.is_set():
                 try:
-                    # Ticks run all the time and belong to no request.
                     with suppress_instrumentation():
                         self.tick()
                 except Exception:
@@ -66,7 +49,6 @@ class Scheduler:
             self.close()
 
     def tick(self) -> bool:
-        """Publish what is due. True if this instance holds the lock."""
         jobs = schedules()
         if not jobs or not self._lead():
             return False
@@ -79,7 +61,6 @@ class Scheduler:
         return True
 
     def close(self) -> None:
-        """Drop the lock connection, which releases the advisory lock."""
         connection, self._connection = self._connection, None
         self._leading = False
         self._published.clear()
@@ -91,11 +72,10 @@ class Scheduler:
             connection = self.engine.connect().execution_options(
                 isolation_level="AUTOCOMMIT"
             )
-            # Out of the pool, so that close() ends the session and its lock.
+            # external: a pooled close() keeps the Postgres session, and its advisory lock, alive.
             connection.detach()
             self._connection = connection
         if self._leading:
-            # Raises if the session, and with it the lock, is gone.
             self._connection.execute(text("SELECT 1"))
         else:
             self._leading = bool(
@@ -118,7 +98,5 @@ class Scheduler:
         with Session(self.engine) as session:
             if publish(session, event, dedupe_key=key) is None:
                 return
-            # Dead-lettering frees the key. The fixed id still finds that run,
-            # so a new lock holder does not start it again. Closing rolls back.
             if session.get(OutboxDeadLetter, event.id) is None:
                 session.commit()

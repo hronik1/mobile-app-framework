@@ -23,7 +23,6 @@ class ClaimedEvent:
 
 
 def backoff_seconds(attempts: int, jitter: float | None = None) -> float:
-    """Exponential backoff from 2 s, capped at 1 h, with jitter of +/- 25%."""
     ceiling = min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS**attempts)
     spread = random.uniform(0.75, 1.0) if jitter is None else jitter
     return float(ceiling * spread)
@@ -36,7 +35,6 @@ def claim(
     lease: timedelta,
     excluded_types: Sequence[str] = (),
 ) -> list[ClaimedEvent]:
-    """Claim up to `limit` ready rows from `queues`, skipping rows locked by others."""
     if limit <= 0:
         return []
     rows = session.connection().execute(
@@ -82,7 +80,6 @@ def _claimed(row: Row[Any]) -> ClaimedEvent:
 
 
 def renew_lease(session: Session, event: ClaimedEvent, lease: timedelta) -> Any | None:
-    """Extend the lease if this claim still holds the row. Returns the new locked_until."""
     row = (
         session.connection()
         .execute(
@@ -121,10 +118,6 @@ def mark_failed(
     max_attempts: int,
     delay_seconds: float,
 ) -> str:
-    """Record a failed attempt: retry with backoff, or dead-letter at `max_attempts`.
-
-    Returns 'retry', 'dead', or 'lost' if this claim no longer holds the row.
-    """
     attempts = event.attempts + 1
     params = {
         "id": event.id,
@@ -167,7 +160,6 @@ def mark_failed(
 
 
 def reap_expired(session: Session) -> int:
-    """Return processing rows whose lease expired to pending."""
     result = session.connection().execute(
         text(
             """

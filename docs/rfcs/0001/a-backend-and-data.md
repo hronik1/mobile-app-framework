@@ -111,14 +111,14 @@ Decision: rollback per test, inside a database per xdist worker.
 ```python
 @pytest.fixture
 def db(worker_engine: Engine) -> Generator[Session]:
-	with worker_engine.connect() as conn:
-		outer = conn.begin()
-		session = Session(bind=conn, join_transaction_mode="create_savepoint")
-		app.dependency_overrides[get_db] = lambda: session
-		yield session
-		session.close()
-		outer.rollback()
-		app.dependency_overrides.clear()
+    with worker_engine.connect() as conn:
+        outer = conn.begin()
+        session = Session(bind=conn, join_transaction_mode="create_savepoint")
+        app.dependency_overrides[get_db] = lambda: session
+        yield session
+        session.close()
+        outer.rollback()
+        app.dependency_overrides.clear()
 ```
 
 ## Data model workflows
@@ -176,14 +176,17 @@ Model, following `Item`, plus an index on the foreign key that `Item.owner_id` l
 
 ```python
 class NoteBase(SQLModel):
-	title: str = Field(min_length=1, max_length=255)
-	body: str = Field(default="", max_length=10_000)
+    title: str = Field(min_length=1, max_length=255)
+    body: str = Field(default="", max_length=10_000)
+
 
 class Note(NoteBase, table=True):
-	id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-	created_at: datetime | None = Field(default_factory=get_datetime_utc)
-	owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True)
-	owner: User | None = Relationship(back_populates="notes")
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    created_at: datetime | None = Field(default_factory=get_datetime_utc)
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True
+    )
+    owner: User | None = Relationship(back_populates="notes")
 ```
 
 `schemas.py` holds `NoteCreate`, `NoteUpdate` (all fields optional), `NotePublic`, and `NotesPublic`, shaped like the `Item` schemas.
@@ -193,16 +196,21 @@ Service and route:
 ```python
 # service.py
 def create_note(session: Session, user: User, note_in: NoteCreate) -> Note:
-	note = note_repo.create(session, note_in, owner_id=user.id)
-	publish(session, Event(type="note.created", payload={"note_id": str(note.id)}))  # optional
-	session.commit()
-	session.refresh(note)
-	return note
+    note = note_repo.create(session, note_in, owner_id=user.id)
+    publish(
+        session, Event(type="note.created", payload={"note_id": str(note.id)})
+    )  # optional
+    session.commit()
+    session.refresh(note)
+    return note
+
 
 # routes.py
 @router.post("/", response_model=NotePublic)
-def create_note(*, session: SessionDep, current_user: CurrentUser, note_in: NoteCreate) -> Any:
-	return service.create_note(session, current_user, note_in)
+def create_note(
+    *, session: SessionDep, current_user: CurrentUser, note_in: NoteCreate
+) -> Any:
+    return service.create_note(session, current_user, note_in)
 ```
 
 `CurrentUser` from `app/api/deps.py` requires a valid token. `get_owned` returns 403 to non-superusers on a note they do not own, and `list_owned` filters on `owner_id`.
@@ -258,29 +266,37 @@ A notebook has many notes. A note has many tags, and a tag has many notes.
 
 ```python
 class NoteTag(SQLModel, table=True):
-	note_id: uuid.UUID = Field(foreign_key="note.id", ondelete="CASCADE", primary_key=True)
-	tag_id: uuid.UUID = Field(foreign_key="tag.id", ondelete="CASCADE", primary_key=True, index=True)
+    note_id: uuid.UUID = Field(
+        foreign_key="note.id", ondelete="CASCADE", primary_key=True
+    )
+    tag_id: uuid.UUID = Field(
+        foreign_key="tag.id", ondelete="CASCADE", primary_key=True, index=True
+    )
+
 
 class Note(NoteBase, table=True):
-	# id, created_at, owner_id, owner as above
-	notebook_id: uuid.UUID = Field(foreign_key="notebook.id", ondelete="CASCADE", index=True)
-	notebook: "Notebook" = Relationship(back_populates="notes")
-	tags: list["Tag"] = Relationship(back_populates="notes", link_model=NoteTag)
+    # id, created_at, owner_id, owner as above
+    notebook_id: uuid.UUID = Field(
+        foreign_key="notebook.id", ondelete="CASCADE", index=True
+    )
+    notebook: "Notebook" = Relationship(back_populates="notes")
+    tags: list["Tag"] = Relationship(back_populates="notes", link_model=NoteTag)
+
 
 class Notebook(SQLModel, table=True):
-	# id, owner_id (indexed), title
-	notes: list[Note] = Relationship(back_populates="notebook", passive_deletes=True)
+    # id, owner_id (indexed), title
+    notes: list[Note] = Relationship(back_populates="notebook", passive_deletes=True)
 ```
 
 The composite primary key `(note_id, tag_id)` serves lookups by note. The extra index on `tag_id` serves lookups by tag.
 
 ```python
 stmt = (
-	select(Note)
-	.where(Note.owner_id == user.id)
-	.options(selectinload(Note.tags))
-	.order_by(col(Note.created_at).desc())
-	.limit(100)
+    select(Note)
+    .where(Note.owner_id == user.id)
+    .options(selectinload(Note.tags))
+    .order_by(col(Note.created_at).desc())
+    .limit(100)
 )
 ```
 
@@ -288,13 +304,14 @@ That is two queries for 100 notes and their tags, not 101.
 
 ```python
 class NotePublic(NoteBase):  # lists
-	id: uuid.UUID
-	notebook_id: uuid.UUID
-	tag_ids: list[uuid.UUID]
+    id: uuid.UUID
+    notebook_id: uuid.UUID
+    tag_ids: list[uuid.UUID]
+
 
 class NoteDetail(NotePublic):  # GET /notes/{id}
-	notebook: NotebookPublic
-	tags: list[TagPublic]
+    notebook: NotebookPublic
+    tags: list[TagPublic]
 ```
 
 ### Proposal: `./scripts/new-resource`

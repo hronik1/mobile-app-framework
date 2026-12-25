@@ -61,7 +61,6 @@ def counts(conn: Connection) -> dict[str, int]:
 
 
 def seed(conn: Connection) -> int:
-    """Insert one user and one item, filling required columns by type (ids have no DB default)."""
     literals = {
         "uuid": "gen_random_uuid()",
         "character varying": "'seed'",

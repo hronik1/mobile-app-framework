@@ -9,17 +9,10 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# How long startup waits for the first sync from flagd.
 SYNC_DEADLINE_MS = 2000
 
 
 def init_flags() -> None:
-    """Connect the configured provider. Call this once in each server process.
-
-    With `FLAGS_PROVIDER=none` there is nothing to connect, and every flag has
-    its default. An unreachable flagd does not stop startup: flags have their
-    defaults until the provider syncs, which it keeps trying to do.
-    """
     if settings.FLAGS_PROVIDER == "none":
         return
     provider = FlagdProvider(

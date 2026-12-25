@@ -38,11 +38,10 @@ if settings.SENTRY_DSN and settings.FASTAPI_ENV != "development":
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    # Here, not at import, so each worker process opens its own gRPC stream.
     init_flags()
     yield
+    # external: uvicorn re-raises SIGTERM after shutdown, so atexit handlers never run.
     shutdown_flags()
-    # uvicorn re-raises SIGTERM after this, so atexit handlers never run.
     flush()
 
 
@@ -53,8 +52,7 @@ app = FastAPI(
     generate_unique_id_function=custom_generate_unique_id,
 )
 
-# The last middleware added runs first. The version check is added first, so its
-# 426 still gets CORS headers, a request id, and a log line.
+# external: Starlette runs the last-added middleware first; the 426 needs CORS, request id and log.
 app.add_middleware(MinAppVersionMiddleware)
 app.add_middleware(
     CORSMiddleware,

@@ -1,12 +1,3 @@
-"""Create the least-privilege database roles and the declared extensions.
-
-`app_migrator` owns the schema and runs migrations. `app_runtime` can read and
-write rows but cannot run DDL. Run as a superuser:
-`python -m app.db.provision <database>...`. Idempotent, so it is safe on every
-start. See docs/rfcs/0001/j-security.md and
-docs/rfcs/0001/i-search-and-extensions.md#postgres-extensions.
-"""
-
 import sys
 from pathlib import Path
 from typing import LiteralString
@@ -42,7 +33,6 @@ def require(name: str, value: str | None) -> str:
 
 
 def role_url(url: str | URL, role: str, password: str) -> URL:
-    """The same database URL, logged in as `role`."""
     return make_url(str(url)).set(username=role, password=password)
 
 
@@ -62,7 +52,6 @@ def _ensure_role(conn: Connection, role: str, password: str) -> None:
 def provision(
     admin_url: URL, databases: list[str], extensions: list[str] | None = None
 ) -> None:
-    """Create or update both roles, then prepare each database. Creates missing databases."""
     settings = ProvisionSettings()
     extensions = declared_extensions() if extensions is None else extensions
     admin = admin_url.set(
@@ -111,7 +100,6 @@ def provision(
                 ("TABLES", "SELECT, INSERT, UPDATE, DELETE"),
                 ("SEQUENCES", "USAGE, SELECT, UPDATE"),
             ):
-                # Default privileges cover tables that app_migrator creates later.
                 priv, obj = sql.SQL(privileges), sql.SQL(kind)
                 _run(
                     conn,

@@ -1,5 +1,3 @@
-"""A database error quotes row values. They must not reach exported spans."""
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
@@ -21,7 +19,6 @@ def test_duplicate_signup_keeps_the_email_out_of_spans(
 ) -> None:
     db.add(User(email=EMAIL, hashed_password="x"))
     db.commit()
-    # As in a signup race, both requests pass the existence check.
     monkeypatch.setattr(user_repo, "get_user_by_email", lambda **_: None)
     spans = span_exporter()
 

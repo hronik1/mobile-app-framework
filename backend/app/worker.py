@@ -1,10 +1,3 @@
-"""Outbox worker entry point: `python -m app.worker`.
-
-Imports the handler modules, then polls the outbox and runs the cron scheduler
-until SIGTERM or SIGINT.
-See docs/rfcs/0001/b-async-and-workflows.md#worker-loop.
-"""
-
 import importlib
 import signal
 import threading

@@ -33,7 +33,6 @@ def _who(
 
 @pytest.fixture
 def targeted(flags: SetFlags) -> None:
-    """A banner that names the user that flags were evaluated for."""
     flags(
         {
             WELCOME_BANNER.key: InMemoryFlag(
