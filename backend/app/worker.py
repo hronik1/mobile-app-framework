@@ -9,6 +9,7 @@ from app.observability import configure_logging, instrument_engine, setup
 from app.outbox.metrics import register_outbox_gauges
 from app.outbox.scheduler import Scheduler
 from app.outbox.worker import Worker, WorkerConfig
+from app.workflows import close_temporal_client
 
 HANDLER_MODULES = ("app.resources", "app.resources.item.events")
 
@@ -51,6 +52,7 @@ def main() -> None:
     finally:
         worker.stop()
         scheduler.join(timeout=5)
+        close_temporal_client()
 
 
 if __name__ == "__main__":

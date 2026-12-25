@@ -20,6 +20,7 @@ from app.observability import (
     instrument_engine,
     setup,
 )
+from app.workflows import close_temporal_client
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 
@@ -41,6 +42,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_flags()
     yield
     # external: uvicorn re-raises SIGTERM after shutdown, so atexit handlers never run.
+    close_temporal_client()
     shutdown_flags()
     flush()
 

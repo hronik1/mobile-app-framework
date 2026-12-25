@@ -106,6 +106,11 @@ class Settings(BaseSettings):
     WORKER_CONCURRENCY: int = 8
     WORKER_POLL_INTERVAL: float = 1.0
 
+    TEMPORAL_ENABLED: bool = False
+    TEMPORAL_ADDRESS: str = "localhost:7233"
+    TEMPORAL_NAMESPACE: str = "default"
+    TEMPORAL_TASK_QUEUE: str = "app-workflows"
+
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
             message = (
