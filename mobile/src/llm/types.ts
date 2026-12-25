@@ -1,8 +1,4 @@
-export type ModelRef = {
-  id: string
-  uri: string
-  sha256?: string
-}
+export type ModelRef = { id: string; uri: string; sha256?: string }
 
 export type GenerateOptions = {
   maxTokens?: number

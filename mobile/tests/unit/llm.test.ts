@@ -26,6 +26,16 @@ async function loaded(options: ConstructorParameters<typeof FakeLLM>[0] = {}) {
   return llm
 }
 
+async function texts(
+  llm: FakeLLM,
+  prompt: string,
+  options?: Parameters<FakeLLM["generate"]>[1],
+): Promise<string[]> {
+  return (await collect(llm.generate(prompt, options))).map(
+    (token) => token.text,
+  )
+}
+
 describe("FakeLLM", () => {
   test("returns the first response whose prompt matches", async () => {
     const llm = await loaded({
@@ -35,15 +45,9 @@ describe("FakeLLM", () => {
       ],
       defaultTokens: ["fallback"],
     })
-    expect(
-      (await collect(llm.generate("say hello"))).map((t) => t.text),
-    ).toEqual(["hi"])
-    expect(
-      (await collect(llm.generate("count please"))).map((t) => t.text),
-    ).toEqual(["1", "2"])
-    expect((await collect(llm.generate("other"))).map((t) => t.text)).toEqual([
-      "fallback",
-    ])
+    expect(await texts(llm, "say hello")).toEqual(["hi"])
+    expect(await texts(llm, "count please")).toEqual(["1", "2"])
+    expect(await texts(llm, "other")).toEqual(["fallback"])
   })
 
   test("matches a global regex the same way on every call", async () => {
@@ -52,9 +56,7 @@ describe("FakeLLM", () => {
       defaultTokens: ["miss"],
     })
     for (let i = 0; i < 3; i++) {
-      expect((await collect(llm.generate("hello"))).map((t) => t.text)).toEqual(
-        ["hit"],
-      )
+      expect(await texts(llm, "hello")).toEqual(["hit"])
     }
   })
 
@@ -78,9 +80,7 @@ describe("FakeLLM", () => {
 
   test("stops after maxTokens", async () => {
     const llm = await loaded({ defaultTokens: ["a", "b", "c", "d"] })
-    expect(
-      (await collect(llm.generate("x", { maxTokens: 2 }))).map((t) => t.text),
-    ).toEqual(["a", "b"])
+    expect(await texts(llm, "x", { maxTokens: 2 })).toEqual(["a", "b"])
   })
 
   test("stops before a stop sequence that spans tokens", async () => {
@@ -105,10 +105,7 @@ describe("FakeLLM", () => {
       value: { text: "foo", index: 0 },
     })
     expect(await iterator.next()).toEqual({ done: true, value: undefined })
-    expect((await collect(llm.generate("x"))).map((t) => t.text)).toEqual([
-      "foo<|end|>",
-      "bar",
-    ])
+    expect(await texts(llm, "x")).toEqual(["foo<|end|>", "bar"])
   })
 
   test("a second next after IDLE_TIMEOUT ends the generation", async () => {
@@ -200,9 +197,7 @@ describe("FakeLLM", () => {
     }
     const again = new FakeLLM({ defaultTokens: ["ok"] })
     await again.load(model)
-    expect((await collect(again.generate("x"))).map((t) => t.text)).toEqual([
-      "ok",
-    ])
+    expect(await texts(again, "x")).toEqual(["ok"])
   })
 
   test("injects a generate error only when the prompt matches", async () => {
@@ -215,8 +210,6 @@ describe("FakeLLM", () => {
     ).rejects.toMatchObject({
       code: "OUT_OF_MEMORY",
     })
-    expect((await collect(llm.generate("fine"))).map((t) => t.text)).toEqual([
-      "ok",
-    ])
+    expect(await texts(llm, "fine")).toEqual(["ok"])
   })
 })
