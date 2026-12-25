@@ -1,13 +1,10 @@
 import { useState } from "react"
-import { Text, TextInput, View } from "react-native"
 
 import { useAuth } from "../src/lib/auth"
-import { Button } from "../src/ui/Button"
-import { layout, useColors } from "../src/ui/theme"
+import { Button, Input, Screen, Text } from "../src/ui"
 
 export default function Login() {
   const { login } = useAuth()
-  const colors = useColors()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -28,47 +25,32 @@ export default function Login() {
     }
   }
 
-  const input = [
-    layout.input,
-    { borderColor: colors.border, color: colors.foreground },
-  ]
   return (
-    <View style={layout.screen}>
-      <Text
-        accessibilityRole="header"
-        style={[layout.title, { color: colors.foreground }]}
-      >
-        Sign in
-      </Text>
-      <TextInput
-        accessibilityLabel="Email"
+    <Screen>
+      <Text variant="title">Sign in</Text>
+      <Input
         autoCapitalize="none"
         autoComplete="email"
         autoCorrect={false}
         keyboardType="email-address"
+        label="Email"
         onChangeText={setEmail}
-        placeholder="Email"
-        placeholderTextColor={colors.border}
-        style={input}
         testID="email-input"
         value={email}
       />
-      <TextInput
-        accessibilityLabel="Password"
+      <Input
         autoComplete="current-password"
+        label="Password"
         onChangeText={setPassword}
         onSubmitEditing={submit}
-        placeholder="Password"
-        placeholderTextColor={colors.border}
         secureTextEntry
-        style={input}
         testID="password-input"
         value={password}
       />
       {error ? (
         <Text
           accessibilityRole="alert"
-          style={{ color: colors.destructive }}
+          color="destructive"
           testID="login-error"
         >
           {error}
@@ -76,10 +58,10 @@ export default function Login() {
       ) : null}
       <Button
         disabled={incomplete || pending}
-        label={pending ? "Signing in" : "Sign in"}
         onPress={submit}
         testID="login-button"
+        title={pending ? "Signing in" : "Sign in"}
       />
-    </View>
+    </Screen>
   )
 }

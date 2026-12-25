@@ -1,41 +1,32 @@
-import { Text, View } from "react-native"
+import { View } from "react-native"
 
 import { appVersion } from "../../src/lib/api"
 import { useAuth } from "../../src/lib/auth"
 import { type Meta, useMeta } from "../../src/lib/meta"
-import { Button } from "../../src/ui/Button"
-import { layout, useColors } from "../../src/ui/theme"
+import { Button, Screen, Text } from "../../src/ui"
 
 export default function Home() {
   const { session, logout } = useAuth()
   const meta = useMeta()
-  const colors = useColors()
   if (session.status !== "signedIn") return null
 
-  const text = { color: colors.foreground }
   return (
-    <View style={layout.screen}>
-      <Text accessibilityRole="header" style={[layout.title, text]}>
-        Home
-      </Text>
-      <Text style={text} testID="user-email">
-        {session.user.email}
-      </Text>
-      <Text style={text} testID="app-version">
+    <Screen>
+      <Text variant="title">Home</Text>
+      <Text testID="user-email">{session.user.email}</Text>
+      <Text color="muted-foreground" testID="app-version">
         App version {appVersion}
       </Text>
       <ServerInfo meta={meta} />
-      <Button label="Sign out" onPress={logout} testID="sign-out-button" />
-    </View>
+      <Button onPress={logout} testID="sign-out-button" title="Sign out" />
+    </Screen>
   )
 }
 
 function ServerInfo({ meta }: { meta: Meta }) {
-  const colors = useColors()
-  const text = { color: colors.foreground }
   if (meta.status !== "ready") {
     return (
-      <Text style={text} testID="meta-status">
+      <Text color="muted-foreground" testID="meta-status">
         {meta.status === "loading"
           ? "Loading server info"
           : "Server info unavailable"}
@@ -44,12 +35,10 @@ function ServerInfo({ meta }: { meta: Meta }) {
   }
   return (
     <View testID="meta">
-      <Text style={text}>API {meta.meta.api_version}</Text>
-      <Text style={text}>
-        Minimum app version {meta.meta.min_supported_app_version}
-      </Text>
+      <Text>API {meta.meta.api_version}</Text>
+      <Text>Minimum app version {meta.meta.min_supported_app_version}</Text>
       {Object.entries(meta.meta.flags).map(([name, value]) => (
-        <Text key={name} style={text} testID={`flag-${name}`}>
+        <Text key={name} testID={`flag-${name}`}>
           {name}: {JSON.stringify(value)}
         </Text>
       ))}
