@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Framework Example",
+    "slug": "framework-example",
+    "version": "1.0.0",
+    "scheme": "frameworkexample",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.example.app"
+    },
+    "android": {
+      "package": "com.example.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}
