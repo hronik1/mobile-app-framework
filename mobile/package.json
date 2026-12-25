@@ -1,0 +1,12 @@
+{
+  "name": "mobile",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "generate-client": "openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.97.3",
+    "typescript": "~6.0.3"
+  }
+}

@@ -13,10 +13,11 @@ repos:
         exclude: |
             (?x)^(
                 frontend/src/client/.*|
+                mobile/src/client/.*|
                 backend/app/email-templates/.*
             )$
       - id: trailing-whitespace
-        exclude: ^frontend/src/client/.*
+        exclude: ^(frontend|mobile)/src/client/.*
   - repo: https://github.com/crate-ci/typos
     rev: 7f9d0819ca1c008ade73f4b41fa9d258d48f605b # frozen: v1.51.1
     hooks:
@@ -59,12 +60,12 @@ repos:
         language: unsupported
         pass_filenames: false
 
-      - id: generate-frontend-sdk
-        name: Generate Frontend SDK
-        entry: bash ./scripts/generate-client.sh
-        pass_filenames: false
+      - id: client-freshness
+        name: generated clients match the OpenAPI schema
+        entry: bash scripts/check-client-freshness.sh
         language: unsupported
-        files: ^backend/app/.*\.py$|^backend/pyproject\.toml$|^uv\.lock$|^frontend/openapi-ts\.config\.ts$|^scripts/generate-client\.sh$|^frontend/src/client/
+        pass_filenames: false
+        always_run: true
 
       - id: frontend-typecheck
         name: frontend typecheck
