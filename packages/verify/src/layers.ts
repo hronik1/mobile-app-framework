@@ -3,11 +3,12 @@ import { asyncLayer } from "./async";
 import { backend } from "./backend";
 import type { Features } from "./config";
 import { design } from "./design";
+import { llm } from "./llm";
 import { migrations } from "./migrations";
 import type { Outcome } from "./result";
 import { web } from "./web";
 
-export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features };
+export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features; real: boolean };
 
 type Gate = { feature: string; enabled: (features: Features) => boolean };
 
@@ -35,7 +36,7 @@ export const LAYERS = {
 	push: { status: "planned", pr: 25, gate: pushOn },
 	realtime: { status: "planned", pr: 26, gate: realtimeOn },
 	search: { status: "planned", pr: 33, gate: searchOn },
-	llm: { status: "planned", pr: 13, gate: llmOn },
+	llm: { status: "built", gate: llmOn, minMemoryMb: API_MEMORY_MB, run: llm },
 	"llm-eval": { status: "planned", pr: 14, gate: llmOn },
 	web: { status: "built", gate: webOn, minMemoryMb: BROWSER_MEMORY_MB, run: web },
 	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
