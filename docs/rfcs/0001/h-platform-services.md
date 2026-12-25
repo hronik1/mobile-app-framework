@@ -72,7 +72,7 @@ Tests: each test sets the OpenFeature `InMemoryProvider` through a `flags({"new_
 
 PR: 8. It also adds `/api/v1/meta`.
 
-Verify: `./verify backend` covers evaluation and overrides. `./verify deploy` checks that `/api/v1/meta` returns a value from the ConfigMap, and returns the new value after the ConfigMap changes.
+Verify: `./verify backend` covers evaluation and overrides. `./verify api` reads a flagd value through `/api/v1/meta`. `./verify deploy` checks that `/api/v1/meta` returns a value from the ConfigMap, and returns the new value after the ConfigMap changes.
 
 ### Batching from the service to Postgres
 

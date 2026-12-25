@@ -93,6 +93,12 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 docker compose --profile 
 
 Grafana is at <http://localhost:3000>. Logs stay on stdout: read them with `docker compose logs`. To send telemetry elsewhere, change the exporter in `ops/otel/collector.yaml`.
 
+## Feature flags
+
+The `flagd` service serves `ops/deploy/flags/flags.json` to the backend, and `GET /api/v1/meta` returns the public flags. flagd reloads the file when you edit it. To add a flag, see [backend/README.md](backend/README.md#feature-flags).
+
+To make older app builds update, set `MIN_SUPPORTED_APP_VERSION` to a `MAJOR.MINOR.PATCH` version. The backend answers 426 to a request whose `X-App-Version` header is lower.
+
 ## Docker Compose Files and Environment Variables
 
 The main `compose.yml` file contains the configuration shared by the whole stack. Docker Compose loads it automatically.
