@@ -6,6 +6,8 @@ from typing import Any, Protocol
 
 from sqlmodel import Session
 
+from app.outbox.cron import Cron, parse_cron
+
 DEFAULT_QUEUE = "default"
 DEFAULT_MAX_ATTEMPTS = 8
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -36,7 +38,8 @@ class HandlerFn(Protocol):
     __module__: str
     __qualname__: str
 
-    def __call__(self, event: Event, session: Session) -> None: ...
+    # Positional-only, so a handler may name an unused argument `_session`.
+    def __call__(self, event: Event, session: Session, /) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,14 @@ class Handler:
     fn: HandlerFn
 
 
+@dataclass(frozen=True)
+class Schedule:
+    job: str
+    cron: Cron
+
+
 _event_types: dict[str, EventType] = {}
+_schedules: list[Schedule] = []
 _handlers: dict[str, list[Handler]] = {}
 
 
@@ -92,6 +102,33 @@ def handler(name: str) -> Callable[[HandlerFn], HandlerFn]:
     return register
 
 
+def schedule(expression: str) -> Callable[[HandlerFn], HandlerFn]:
+    """Enqueue the handler's event type on a five-field UTC cron.
+
+    Put it above `@handler`. The worker's scheduler publishes the job.
+    """
+    cron = parse_cron(expression)
+
+    def register(fn: HandlerFn) -> HandlerFn:
+        jobs = [
+            name
+            for name, registered in _handlers.items()
+            if any(h.fn is fn for h in registered)
+        ]
+        if len(jobs) != 1:
+            raise ValueError(
+                f"@schedule on {handler_name(fn)} needs exactly one @handler below it"
+            )
+        _schedules.append(Schedule(jobs[0], cron))
+        return fn
+
+    return register
+
+
+def schedules() -> list[Schedule]:
+    return list(_schedules)
+
+
 def handlers_for(name: str) -> list[Handler]:
     return list(_handlers.get(name, []))
 
@@ -100,3 +137,4 @@ def reset_registry() -> None:
     """Forget every declaration and handler. For tests."""
     _event_types.clear()
     _handlers.clear()
+    _schedules.clear()
