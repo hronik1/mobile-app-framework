@@ -119,6 +119,17 @@ The backend records request count, errors, and duration per route (`http.server.
 
 Traces and metrics are recorded always and leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#logs-metrics-and-traces-with-opentelemetry).
 
+## Feature Flags
+
+Declare each flag in `backend/app/flags/registry.py`, then read it with `evaluate(flag, context)`. A flag is private unless you set `public=True`. Only the API process connects a flag provider, so code in the outbox worker gets defaults.
+
+In a test, set values with the `flags` fixture:
+
+```python
+def test_banner(flags: SetFlags) -> None:
+    flags({"welcome_banner": "Hi"})
+```
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

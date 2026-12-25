@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # Base URL of the OpenTelemetry Collector (OTLP/HTTP). Unset exports nothing.
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
     OTEL_SERVICE_NAME: str | None = None
+    # "none" gives every feature flag its default. compose.yml sets "flagd".
+    FLAGS_PROVIDER: Literal["flagd", "none"] = "none"
+    FLAGD_HOST: str = "localhost"
+    # flagd's sync port. The backend evaluates flags in process.
+    FLAGD_PORT: int = 8015
     DATABASE_URL: PostgresDsn
 
     @field_validator("DATABASE_URL", mode="before")
