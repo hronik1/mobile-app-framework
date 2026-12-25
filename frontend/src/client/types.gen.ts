@@ -34,6 +34,10 @@ export type Body_login_login_access_token = {
     client_secret?: string | null;
 };
 
+export type FlagValue = boolean | string | number | number | {
+    [key: string]: unknown;
+};
+
 /**
  * HTTPValidationError
  */
@@ -120,6 +124,26 @@ export type Message = {
      * Message
      */
     message: string;
+};
+
+/**
+ * MetaPublic
+ */
+export type MetaPublic = {
+    /**
+     * Api Version
+     */
+    api_version: string;
+    /**
+     * Min Supported App Version
+     */
+    min_supported_app_version: string;
+    /**
+     * Flags
+     */
+    flags: {
+        [key: string]: FlagValue;
+    };
 };
 
 /**
@@ -467,6 +491,22 @@ export type loginRecoverPasswordHtmlContentResponses = {
 };
 
 export type loginRecoverPasswordHtmlContentResponse = loginRecoverPasswordHtmlContentResponses[keyof loginRecoverPasswordHtmlContentResponses];
+
+export type metaReadMetaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/meta';
+};
+
+export type metaReadMetaResponses = {
+    /**
+     * Successful Response
+     */
+    200: MetaPublic;
+};
+
+export type metaReadMetaResponse = metaReadMetaResponses[keyof metaReadMetaResponses];
 
 export type usersReadUsersData = {
     body?: never;

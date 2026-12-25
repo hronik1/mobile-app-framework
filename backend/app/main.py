@@ -11,6 +11,7 @@ from app.api.main import api_router
 from app.core.config import settings
 from app.core.db import engine
 from app.flags import init_flags, shutdown_flags
+from app.min_version import MinAppVersionMiddleware
 from app.observability import (
     RequestContextMiddleware,
     configure_logging,
@@ -52,6 +53,9 @@ app = FastAPI(
     generate_unique_id_function=custom_generate_unique_id,
 )
 
+# The last middleware added runs first. The version check is added first, so its
+# 426 still gets CORS headers, a request id, and a log line.
+app.add_middleware(MinAppVersionMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.FRONTEND_HOST],

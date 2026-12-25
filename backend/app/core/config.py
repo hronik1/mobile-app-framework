@@ -11,6 +11,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.versions import parse_version
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -36,6 +38,16 @@ class Settings(BaseSettings):
     FLAGD_HOST: str = "localhost"
     # flagd's sync port. The backend evaluates flags in process.
     FLAGD_PORT: int = 8015
+    # Apps older than this get 426. MAJOR.MINOR.PATCH.
+    MIN_SUPPORTED_APP_VERSION: str = "0.0.0"
+
+    @field_validator("MIN_SUPPORTED_APP_VERSION")
+    @classmethod
+    def _require_app_version(cls, value: str) -> str:
+        if parse_version(value) is None:
+            raise ValueError("MIN_SUPPORTED_APP_VERSION must be MAJOR.MINOR.PATCH")
+        return value
+
     DATABASE_URL: PostgresDsn
 
     @field_validator("DATABASE_URL", mode="before")
