@@ -11,6 +11,8 @@ x-backend-env: &backend-env
   SENTRY_DSN: ${SENTRY_DSN:-}
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   MIN_SUPPORTED_APP_VERSION: ${MIN_SUPPORTED_APP_VERSION:-0.0.0}
+  CACHE_BACKEND: ${CACHE_BACKEND:-in_process}
+  VALKEY_URL: ${VALKEY_URL:-valkey://valkey:6379/0}
 
 services:
 
@@ -147,6 +149,12 @@ services:
     command: start --uri file:/etc/flagd/flags.json
     volumes:
       - ./ops/deploy/flags:/etc/flagd:ro
+
+  valkey:
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+    profiles: ["valkey"]
+    restart: unless-stopped
+    command: valkey-server --save "" --appendonly no
 
   # Telemetry, off by default: see development.md#observability.
   otel-collector:

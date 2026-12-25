@@ -19,6 +19,7 @@ services:
       SMTP_TLS: "false"
       # ops/verify/api/meta.test.ts sends older and newer app versions.
       MIN_SUPPORTED_APP_VERSION: "1.0.0"
+      LIVE_VALKEY_URL: valkey://valkey:6379/0
       OTEL_EXPORTER_OTLP_ENDPOINT: ${VERIFY_OTEL:+http://otel-collector:4318}
   mailpit:
     image: axllent/mailpit

@@ -5,6 +5,7 @@ import { type Run, run, stopChildren } from "./proc";
 import { dockerReachable } from "./system";
 
 const PLACEHOLDER_SECRET = "changethis";
+const ALL_PROFILES = ["--profile", "valkey", "--profile", "observability"];
 const SECRET_BYTES = 32;
 const RUN_ID_BYTES = 3;
 const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -57,14 +58,14 @@ export class Stack {
 		}
 		live.add(this);
 		installSignalTeardown();
-		await this.compose(["down", "-v", "--remove-orphans"]);
+		await this.compose([...ALL_PROFILES, "down", "-v", "--remove-orphans"]);
 		await this.must(["build", "backend"], "backend image build");
 		await this.must(["up", "-d", "--wait", ...services], `compose up ${services.join(" ")}`);
 	}
 
 	/** Remove the stack's containers, volumes, and networks. Runs at most once per stack. */
 	down(): Promise<void> {
-		this.downPromise ??= this.compose(["down", "-v", "--remove-orphans"]).then(() => {
+		this.downPromise ??= this.compose([...ALL_PROFILES, "down", "-v", "--remove-orphans"]).then(() => {
 			live.delete(this);
 			if (live.size === 0) removeSignalTeardown();
 		});
