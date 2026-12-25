@@ -15,6 +15,8 @@ test("signs in, shows live meta, survives a reload and signs out", async ({
   page,
 }) => {
   await page.goto("/")
+  const button = await page.getByTestId("login-button").boundingBox()
+  expect(button?.height).toBeGreaterThanOrEqual(44)
   await signIn(page, `${password}-wrong`)
   await expect(page.getByTestId("login-error")).toHaveText(
     "Incorrect email or password",

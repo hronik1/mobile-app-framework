@@ -1,32 +1,55 @@
-import { Pressable, Text } from "react-native"
+import { Pressable, StyleSheet } from "react-native"
 
-import { layout, useColors } from "./theme"
+import { Text } from "./Text"
+import { useTheme } from "./ThemeProvider"
+import { minTouchTarget } from "./touch"
 
 type Props = {
-  label: string
+  title: string
   onPress: () => void
-  testID: string
+  testID?: string
   disabled?: boolean
+  variant?: "primary" | "secondary"
+  accessibilityLabel?: string
 }
 
-export function Button({ label, onPress, testID, disabled = false }: Props) {
-  const colors = useColors()
+export function Button({
+  title,
+  onPress,
+  testID,
+  disabled = false,
+  variant = "primary",
+  accessibilityLabel = title,
+}: Props) {
+  const { colors, radius, spacing } = useTheme()
   return (
     <Pressable
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      testID={testID}
       style={[
-        layout.button,
-        { backgroundColor: colors.primary, opacity: disabled ? 0.6 : 1 },
+        styles.button,
+        {
+          minHeight: minTouchTarget(),
+          minWidth: minTouchTarget(),
+          paddingHorizontal: spacing.lg,
+          paddingVertical: spacing.sm,
+          borderRadius: radius.md,
+          backgroundColor: colors[variant],
+          opacity: disabled ? 0.5 : 1,
+        },
       ]}
+      testID={testID}
     >
-      <Text style={[layout.buttonLabel, { color: colors.onPrimary }]}>
-        {label}
+      <Text color={`${variant}-foreground`} variant="label">
+        {title}
       </Text>
     </Pressable>
   )
 }
+
+const styles = StyleSheet.create({
+  button: { alignItems: "center", justifyContent: "center" },
+})
