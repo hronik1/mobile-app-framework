@@ -49,7 +49,15 @@ class Settings(BaseSettings):
             raise ValueError("MIN_SUPPORTED_APP_VERSION must be MAJOR.MINOR.PATCH")
         return value
 
+    CACHE_BACKEND: Literal["in_process", "valkey"] = "in_process"
     CACHE_MAX_ENTRIES: int = Field(default=10_000, gt=0)
+    VALKEY_URL: str | None = None
+
+    @model_validator(mode="after")
+    def _require_valkey_url(self) -> Self:
+        if self.CACHE_BACKEND == "valkey" and not self.VALKEY_URL:
+            raise ValueError("CACHE_BACKEND=valkey needs VALKEY_URL")
+        return self
 
     DATABASE_URL: PostgresDsn
 

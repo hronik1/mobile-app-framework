@@ -136,7 +136,9 @@ Read through the cache with `get_cache().get_or_load(key, loader, ttl)`, and cal
 
 Values are stored as JSON, so a hit returns a new copy and a tuple comes back as a list. For a Pydantic model or a dataclass, pass `codec=TypeAdapter(Model)`.
 
-One loader runs per key in each process. The in-process cache holds `CACHE_MAX_ENTRIES` entries. A `delete` in one process does not clear the entries of another, so the TTL bounds staleness. Cache an endpoint only after traces show that it is hot. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#caching-with-request-coalescing).
+One loader runs per key in each process. The default in-process cache holds `CACHE_MAX_ENTRIES` entries. A `delete` in one process does not clear the entries of another, so the TTL bounds staleness.
+
+Use Valkey when you run more than one backend replica. Set `CACHE_BACKEND=valkey` and, outside compose, `VALKEY_URL`. In compose, also start the service with `docker compose --profile valkey up`. Pods then share entries, a lock coalesces misses across pods, and `delete` reaches all of them. When Valkey is down, reads call the loader and `cache.errors` counts each failure. A `delete` during an outage is lost, so the TTL bounds staleness then too. Cache an endpoint only after traces show that it is hot. The design is in [Appendix H](../docs/rfcs/0001/h-platform-services.md#caching-with-request-coalescing).
 
 ## Email Templates
 

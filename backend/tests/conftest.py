@@ -38,6 +38,7 @@ from tests.utils.utils import get_superuser_token_headers
 # No test reads a network flag source. compose.yml sets "flagd" for the service
 # that ./verify runs the tests in.
 settings.FLAGS_PROVIDER = "none"
+settings.CACHE_BACKEND = "in_process"
 
 TEMPLATE_DB = "app_test_template"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
