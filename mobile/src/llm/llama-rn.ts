@@ -147,6 +147,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
   private sourceDone = false
   private sourceError: unknown
   private claimed = false
+  private nativeStarted = false
   private idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS
 
   constructor(
@@ -243,6 +244,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
     if (this.opts.jsonSchema !== undefined) {
       params.json_schema = JSON.stringify(this.opts.jsonSchema)
     }
+    this.nativeStarted = true
     void context
       .completion(params, (data) => {
         const text = data.token.length > 0 ? data.token : (data.content ?? "")
@@ -262,6 +264,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
   }
 
   private stopNative(): void {
+    if (!this.nativeStarted || !this.owner.owns(this)) return
     const context = this.owner.context()
     if (!context) return
     void context.stopCompletion().catch(() => undefined)
@@ -360,10 +363,7 @@ export class LlamaRnLLM implements LLM {
   }
 
   async load(model: ModelRef): Promise<void> {
-    if (this.loaded) {
-      await this.loaded.release().catch(() => undefined)
-      this.loaded = null
-    }
+    await this.unload()
     try {
       const binding = this.binding ?? (await loadDefaultBinding())
       this.binding = binding
@@ -405,6 +405,10 @@ export class LlamaRnLLM implements LLM {
 
   release(generation: Generation): void {
     if (this.active === generation) this.active = null
+  }
+
+  owns(generation: object): boolean {
+    return this.active === generation
   }
 
   idleTimeoutMs(): number {
