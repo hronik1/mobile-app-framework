@@ -1,0 +1,21 @@
+# Collector for ./verify async: spans go to a file that the runner reads.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  file:
+    path: /out/traces.jsonl
+    flush_interval: 500ms
+  nop: {}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [file]
+    metrics:
+      receivers: [otlp]
+      exporters: [nop]

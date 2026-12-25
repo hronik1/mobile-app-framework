@@ -9,6 +9,7 @@ x-backend-env: &backend-env
   EMAILS_FROM_EMAIL: ${EMAILS_FROM_EMAIL}
   DATABASE_URL: postgresql://app_runtime:${APP_RUNTIME_PASSWORD:?Variable not set}@db:5432/app
   SENTRY_DSN: ${SENTRY_DSN:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
 
 services:
 
@@ -129,6 +130,19 @@ services:
       # Route HTTP traffic for this domain
       - traefik.http.routers.backend-http.rule=Host(`${DOMAIN:-localhost}`)
       - traefik.http.routers.backend-http.entrypoints=http
+
+  # Telemetry, off by default: see development.md#observability.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    volumes:
+      - ./ops/otel/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+
+  # Grafana, Tempo, Mimir, and Loki in one container. For development only.
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
+    profiles: ["observability"]
 
 volumes:
   app-db-data:

@@ -83,6 +83,16 @@ Stop a locally running FastAPI server before starting the Compose backend becaus
 
 [Mailpit](https://mailpit.axllent.org) captures emails sent during local development instead of delivering them. The local backend connects to it at `localhost:1025`, and the Compose backend connects to the `mailpit` service. Captured emails are available at <http://localhost:8025>.
 
+## Observability
+
+The backend and the worker export traces and metrics to an OpenTelemetry Collector when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The `observability` profile starts the collector and Grafana (`grafana/otel-lgtm`). It is off by default, so set both:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 docker compose --profile observability watch
+```
+
+Grafana is at <http://localhost:3000>. Logs stay on stdout: read them with `docker compose logs`. To send telemetry elsewhere, change the exporter in `ops/otel/collector.yaml`.
+
 ## Docker Compose Files and Environment Variables
 
 The main `compose.yml` file contains the configuration shared by the whole stack. Docker Compose loads it automatically.

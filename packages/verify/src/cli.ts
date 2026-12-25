@@ -61,7 +61,7 @@ async function runTarget(target: Args["targets"][number], args: Args): Promise<L
 			} else {
 				mkdirSync(dirname(log), { recursive: true });
 				rmSync(log, { force: true });
-				outcome = await decision.run({ root: ROOT, log, passthrough: args.passthrough });
+				outcome = await decision.run({ root: ROOT, log, passthrough: args.passthrough, features });
 			}
 		}
 	} catch (error) {

@@ -1,0 +1,21 @@
+# OpenTelemetry Collector for local development. Apps export OTLP here only, so
+# changing the telemetry backend is a change to this file.
+# Verification uses ops/verify/otel-collector.yaml instead.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  otlp_http:
+    endpoint: http://lgtm:4318
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      exporters: [otlp_http]
