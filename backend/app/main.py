@@ -10,6 +10,7 @@ from starlette.middleware.cors import CORSMiddleware
 from app.api.main import api_router
 from app.core.config import settings
 from app.core.db import engine
+from app.flags import init_flags, shutdown_flags
 from app.observability import (
     RequestContextMiddleware,
     configure_logging,
@@ -36,7 +37,10 @@ if settings.SENTRY_DSN and settings.FASTAPI_ENV != "development":
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Here, not at import, so each worker process opens its own gRPC stream.
+    init_flags()
     yield
+    shutdown_flags()
     # uvicorn re-raises SIGTERM after this, so atexit handlers never run.
     flush()
 
