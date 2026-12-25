@@ -74,6 +74,20 @@ repos:
         files: ^frontend/
         pass_filenames: false
 
+      - id: mobile-typecheck
+        name: mobile typecheck
+        entry: bash -c 'cd mobile && bunx tsc --noEmit -p .'
+        language: unsupported
+        files: ^mobile/
+        pass_filenames: false
+
+      - id: mobile-biome
+        name: biome check mobile
+        entry: bash -c 'cd mobile && bunx biome check .'
+        language: unsupported
+        files: ^(mobile/|frontend/biome\.json$)
+        pass_filenames: false
+
       - id: verify-biome
         name: biome check verify runner
         entry: bunx biome check packages/verify ops/verify
