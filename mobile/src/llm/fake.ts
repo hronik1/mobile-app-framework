@@ -123,16 +123,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
         }
       }
       if (this.startError !== undefined) throw this.startError
-      if (this.finished) {
-        if (this.ending === "IDLE_TIMEOUT") {
-          this.ending = null
-          throw new LLMError(
-            "IDLE_TIMEOUT",
-            "No token was read before idleTimeoutMs",
-          )
-        }
-        return { done: true, value: undefined }
-      }
+      if (this.finished) return { done: true, value: undefined }
       if (this.ending !== null) throw this.endingError()
       return await this.produce()
     } finally {
@@ -198,8 +189,8 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
       if (stopAt !== -1) {
         const head = this.pending.slice(0, stopAt)
         this.pending = ""
-        if (head.length > 0) return this.yield(head)
         this.finish()
+        if (head.length > 0) return this.yield(head)
         return { done: true, value: undefined }
       }
       const held = longestStopPrefix(this.pending, this.stops)
@@ -231,6 +222,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
 
   private endingError(): LLMError {
     const reason = this.ending
+    this.ending = null
     this.finish()
     if (reason === "IDLE_TIMEOUT") {
       return new LLMError(
@@ -264,6 +256,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
   private finish(): void {
     if (this.finished) return
     this.finished = true
+    this.wake?.resolve()
     this.release()
   }
 }
