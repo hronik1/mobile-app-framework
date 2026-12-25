@@ -4,10 +4,14 @@ import app from "../app.json"
 
 export const platform = { OS: "web" }
 export const appearance: { scheme: "light" | "dark" } = { scheme: "light" }
+export const announced: string[] = []
 export const keychain = new Map<string, string>()
 
 mock.module("react-native", () => ({
   Platform: platform,
+  AccessibilityInfo: {
+    announceForAccessibility: (message: string) => announced.push(message),
+  },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { create: <T>(styles: T) => styles },
