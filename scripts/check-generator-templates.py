@@ -26,7 +26,7 @@ def in_scope(path: str) -> bool:
     name = parts[-1] if parts else ""
     if not name.endswith(".py"):
         return False
-    if name.startswith("test_") or name.startswith("check-"):
+    if name.startswith(("test_", "check-")):
         return False
     return any(part in GENERATOR_DIRS for part in parts[:-1])
 
