@@ -67,6 +67,8 @@ class Settings(BaseSettings):
         return self
 
     DATABASE_URL: PostgresDsn
+    DB_POOL_SIZE: int = Field(default=5, ge=1)
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0)
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
