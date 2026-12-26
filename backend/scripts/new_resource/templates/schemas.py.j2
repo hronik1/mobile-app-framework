@@ -1,0 +1,82 @@
+import uuid
+{% for line in field_imports %}
+{{ line }}
+{% endfor %}
+{% if "from datetime import datetime" not in field_imports %}
+from datetime import datetime
+{% endif %}
+
+from sqlmodel import Field, SQLModel
+
+{% for p in parents if p.nested %}
+from app.resources.{{ p.snake }}.schemas import {{ p.name }}Public
+{% endfor %}
+{% for m in many_to_many if m.nested %}
+from app.resources.{{ m.snake }}.schemas import {{ m.name }}Public
+{% endfor %}
+
+
+class {{ name }}Base(SQLModel):
+{% for line in field_lines %}
+{{ line }}
+{% endfor %}
+
+
+class {{ name }}Create({{ name }}Base):
+{% for p in parents %}
+    {{ p.snake }}_id: uuid.UUID{{ " | None = None" if p.nullable }}
+{% endfor %}
+{% for m in many_to_many %}
+    {{ m.snake }}_ids: list[uuid.UUID] = []
+{% endfor %}
+{% if not parents and not many_to_many %}
+    pass
+{% endif %}
+
+
+class {{ name }}Update(SQLModel):
+{% for line in update_field_lines %}
+{{ line }}
+{% endfor %}
+{% for p in parents %}
+    {{ p.snake }}_id: uuid.UUID | None = None
+{% endfor %}
+{% for m in many_to_many %}
+    {{ m.snake }}_ids: list[uuid.UUID] | None = None
+{% endfor %}
+
+
+class {{ name }}Public({{ name }}Base):
+    id: uuid.UUID
+{% if owner %}
+    owner_id: uuid.UUID
+{% endif %}
+    created_at: datetime | None = None
+{% for p in parents %}
+    {{ p.snake }}_id: uuid.UUID{{ " | None" if p.nullable }}
+{% endfor %}
+{% for m in many_to_many %}
+    {{ m.snake }}_ids: list[uuid.UUID] = []
+{% endfor %}
+{% if nests %}
+
+
+class {{ name }}Detail({{ name }}Public):
+{% for p in parents if p.nested %}
+    {{ p.snake }}: {{ p.name }}Public{{ " | None" if p.nullable }}
+{% endfor %}
+{% for m in many_to_many if m.nested %}
+    {{ m.plural }}: list[{{ m.name }}Public]
+{% endfor %}
+{% endif %}
+{% for m in many_to_many %}
+
+
+class {{ name }}{{ m.name }}Ids(SQLModel):
+    {{ m.snake }}_ids: list[uuid.UUID]
+{% endfor %}
+
+
+class {{ plural_name }}Public(SQLModel):
+    data: list[{{ name }}Public]
+    count: int

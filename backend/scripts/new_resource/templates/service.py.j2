@@ -1,0 +1,218 @@
+import uuid
+{% if parents or many_to_many %}
+
+from fastapi import HTTPException
+{% endif %}
+{% if many_to_many or nested_parent %}
+from typing import Any, cast
+{% endif %}
+{% if many_to_many %}
+from sqlalchemy.orm import selectinload
+{% endif %}
+{% if nested_parent %}
+from sqlalchemy.orm import joinedload
+{% endif %}
+from sqlmodel import Session, col, func, select
+
+{% if event %}
+from app.outbox import Event, publish
+from app.resources.{{ me }}.events import {{ me | upper }}_CREATED
+{% endif %}
+from app.resources.{{ me }}.models import {{ name }}
+{% for m in many_to_many %}
+from app.resources.{{ me }}.models import {{ name }}{{ m.name }}
+{% endfor %}
+from app.resources.{{ me }}.repo import {{ name }}Repository
+from app.resources.{{ me }}.schemas import {{ name }}Create, {{ name }}Public, {{ name }}Update
+{% for p in parents %}
+from app.resources.{{ p.snake }}.models import {{ p.name }}
+from app.resources.{{ p.snake }}.repo import {{ p.name }}Repository
+{% endfor %}
+{% for m in many_to_many %}
+from app.resources.{{ m.snake }}.models import {{ m.name }}
+from app.resources.{{ m.snake }}.repo import {{ m.name }}Repository
+{% endfor %}
+from app.resources.user.models import User
+
+
+{% if many_to_many or nests %}
+def to_public(row: {{ name }}) -> {{ name }}Public:
+    public = {{ name }}Public.model_validate(row)
+{% for m in many_to_many %}
+    public.{{ m.snake }}_ids = [item.id for item in row.{{ m.plural }}]
+{% endfor %}
+    return public
+
+
+{% endif %}
+class {{ name }}Service:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.repo = {{ name }}Repository(session)
+
+{% if many_to_many %}
+    def _load(self) -> tuple[Any, ...]:
+        return ({{ many_to_many | map(attribute="load") | join(", ") }},)
+
+{% endif %}
+    def list_{{ plural }}(
+        self, user: User, *, skip: int = 0, limit: int = 100
+    ) -> tuple[list[{{ name }}], int]:
+{% if many_to_many %}
+        statement = select({{ name }}).options(*self._load())
+        count_statement = select(func.count()).select_from({{ name }})
+        if not user.is_superuser:
+            owned = col({{ name }}.owner_id) == user.id
+            statement = statement.where(owned)
+            count_statement = count_statement.where(owned)
+        count = self.session.exec(count_statement).one()
+        page = statement.order_by(col({{ name }}.created_at).desc()).offset(skip).limit(limit)
+        return list(self.session.exec(page).all()), count
+{% else %}
+        return self.repo.list_owned(user, skip=skip, limit=limit)
+{% endif %}
+
+    def get(self, id: uuid.UUID, user: User) -> {{ name }}:
+        row = self.repo.get_owned(id, user)
+{% if nests or many_to_many %}
+        statement = select({{ name }}).where(col({{ name }}.id) == row.id)
+{% for p in parents if p.nested %}
+        statement = statement.options(joinedload(cast(Any, {{ name }}.{{ p.snake }})))
+{% endfor %}
+{% if many_to_many %}
+        statement = statement.options(*self._load())
+{% endif %}
+        return self.session.exec(statement).one()
+{% else %}
+        return row
+{% endif %}
+
+{% for p in parents %}
+    def _own_{{ p.snake }}(self, id: uuid.UUID | None, user: User) -> None:
+        if id is None:
+            return
+        try:
+            {{ p.name }}Repository(self.session).get_owned(id, user)
+        except HTTPException as exc:
+            if exc.status_code == 403:
+                raise HTTPException(status_code=404, detail="{{ p.name }} not found")
+            raise
+
+{% endfor %}
+{% for m in many_to_many %}
+    def _own_{{ m.plural }}(self, ids: list[uuid.UUID], user: User) -> list[uuid.UUID]:
+        unique = list(dict.fromkeys(ids))
+        for item_id in unique:
+            try:
+                {{ m.name }}Repository(self.session).get_owned(item_id, user)
+            except HTTPException as exc:
+                if exc.status_code == 403:
+                    raise HTTPException(status_code=404, detail="{{ m.name }} not found")
+                raise
+        return unique
+
+    def _set_{{ m.plural }}(self, row: {{ name }}, ids: list[uuid.UUID]) -> None:
+        link = {{ name }}{{ m.name }}
+        existing = self.session.exec(select(link).where(col(link.{{ me }}_id) == row.id)).all()
+        for item in existing:
+            self.session.delete(item)
+        self.session.flush()
+        for item_id in ids:
+            self.session.add(link({{ me }}_id=row.id, {{ m.snake }}_id=item_id))
+        self.session.flush()
+        self.session.expire(row, ["{{ m.plural }}"])
+
+{% endfor %}
+    def create(self, data: {{ name }}Create, owner: User) -> {{ name }}:
+{% for p in parents %}
+        self._own_{{ p.snake }}(data.{{ p.snake }}_id, owner)
+{% endfor %}
+{% for m in many_to_many %}
+        {{ m.snake }}_ids = self._own_{{ m.plural }}(data.{{ m.snake }}_ids, owner)
+{% endfor %}
+{% if many_to_many %}
+        stored = data.model_copy(update={ {{ cleared_ids }} })
+        row = self.repo.create(stored, owner_id=owner.id)
+{% for m in many_to_many %}
+        self._set_{{ m.plural }}(row, {{ m.snake }}_ids)
+{% endfor %}
+{% else %}
+        row = self.repo.create(data, owner_id=owner.id)
+{% endif %}
+{% if event %}
+        publish(self.session, Event({{ me | upper }}_CREATED.name, {"{{ me }}_id": str(row.id)}))
+{% endif %}
+        self.session.commit()
+{% if many_to_many %}
+        return self.get(row.id, owner)
+{% else %}
+        self.session.refresh(row)
+        return row
+{% endif %}
+
+    def update(self, id: uuid.UUID, data: {{ name }}Update, user: User) -> {{ name }}:
+        row = self.repo.get_owned(id, user)
+{% for p in parents %}
+        if "{{ p.snake }}_id" in data.model_fields_set:
+            self._own_{{ p.snake }}(data.{{ p.snake }}_id, user)
+{% endfor %}
+{% for m in many_to_many %}
+        {{ m.snake }}_ids = data.{{ m.snake }}_ids
+        if "{{ m.snake }}_ids" in data.model_fields_set and {{ m.snake }}_ids is not None:
+            {{ m.snake }}_ids = self._own_{{ m.plural }}({{ m.snake }}_ids, user)
+{% endfor %}
+{% if many_to_many %}
+        stored = data.model_copy(update={ {{ none_ids }} })
+        stored = {{ name }}Update.model_validate(stored.model_dump(exclude_unset=True, exclude={ {{ id_set }} }))
+        row = self.repo.update(row, stored)
+{% for m in many_to_many %}
+        if "{{ m.snake }}_ids" in data.model_fields_set and {{ m.snake }}_ids is not None:
+            self._set_{{ m.plural }}(row, {{ m.snake }}_ids)
+{% endfor %}
+{% else %}
+        row = self.repo.update(row, data)
+{% endif %}
+        self.session.commit()
+{% if many_to_many %}
+        return self.get(row.id, user)
+{% else %}
+        self.session.refresh(row)
+        return row
+{% endif %}
+
+{% for m in many_to_many %}
+    def replace_{{ m.plural }}(self, id: uuid.UUID, ids: list[uuid.UUID], user: User) -> {{ name }}:
+        row = self.repo.get_owned(id, user)
+        unique = self._own_{{ m.plural }}(ids, user)
+        self._set_{{ m.plural }}(row, unique)
+        self.session.commit()
+        return self.get(row.id, user)
+
+{% endfor %}
+    def delete(self, id: uuid.UUID, user: User) -> None:
+        row = self.repo.get_owned(id, user)
+        self.repo.delete(row)
+        self.session.commit()
+{% for p in parents %}
+
+    def list_for_{{ p.snake }}(
+        self, {{ p.snake }}_id: uuid.UUID, user: User, *, skip: int = 0, limit: int = 100
+    ) -> tuple[list[{{ name }}], int]:
+        try:
+            {{ p.name }}Repository(self.session).get_owned({{ p.snake }}_id, user)
+        except HTTPException as exc:
+            if exc.status_code == 403:
+                raise HTTPException(status_code=404, detail="{{ p.name }} not found")
+            raise
+        statement = select({{ name }}).where(col({{ name }}.{{ p.snake }}_id) == {{ p.snake }}_id)
+{% if many_to_many %}
+        statement = statement.options(*self._load())
+{% endif %}
+        count_statement = select(func.count()).select_from({{ name }}).where(col({{ name }}.{{ p.snake }}_id) == {{ p.snake }}_id)
+        if not user.is_superuser:
+            statement = statement.where(col({{ name }}.owner_id) == user.id)
+            count_statement = count_statement.where(col({{ name }}.owner_id) == user.id)
+        count = self.session.exec(count_statement).one()
+        page = statement.order_by(col({{ name }}.created_at).desc()).offset(skip).limit(limit)
+        return list(self.session.exec(page).all()), count
+{% endfor %}

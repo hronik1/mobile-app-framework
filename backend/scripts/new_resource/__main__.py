@@ -10,10 +10,16 @@ from scripts.new_resource.edit import (
     add_parent_routes,
     register,
 )
-from scripts.new_resource.logic import render_service
-from scripts.new_resource.render import render_models
-from scripts.new_resource.routes import render_events, render_routes
-from scripts.new_resource.schemas import render_repo, render_schemas
+from scripts.new_resource.render import (
+    parent_payload,
+    render_events,
+    render_models,
+    render_repo,
+    render_routes,
+    render_schemas,
+    render_service,
+    render_tests,
+)
 from scripts.new_resource.spec import (
     ResourceSpec,
     SpecError,
@@ -23,7 +29,6 @@ from scripts.new_resource.spec import (
     snake,
     validate_existing,
 )
-from scripts.new_resource.tests_render import parent_payload, render_tests
 
 
 def repo_root() -> Path:

@@ -135,3 +135,9 @@ repos:
         entry: bash -c 'uv run python scripts/check-comments.py && uv run python scripts/test_check_comments.py'
         language: unsupported
         pass_filenames: false
+
+      - id: generator-templates
+        name: generator source lives in template files
+        entry: bash -c 'uv run python scripts/check-generator-templates.py && uv run python scripts/test_check_generator_templates.py'
+        language: unsupported
+        pass_filenames: false

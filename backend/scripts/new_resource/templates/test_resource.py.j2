@@ -1,0 +1,231 @@
+import uuid
+
+{% if has_restrict %}
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+{% endif %}
+from fastapi.testclient import TestClient
+{% if event %}
+from sqlmodel import Session, col, select
+{% elif uses_db %}
+from sqlmodel import Session
+{% endif %}
+
+from app.core.config import settings
+{% if event %}
+from app.outbox.models import OutboxEvent
+{% endif %}
+{% if nests %}
+from tests.query_count import QueryBudget
+{% endif %}
+
+API = settings.API_V1_STR
+
+
+def _payload(**extra: object) -> dict[str, object]:
+    data: dict[str, object] = { {{ payload_fields }} }
+    data.update(extra)
+    return data
+
+
+def _create(
+    client: TestClient, headers: dict[str, str], path: str, data: dict[str, object]
+) -> dict[str, object]:
+    response = client.post(f"{API}{path}", headers=headers, json=data)
+    assert response.status_code == 200, response.text
+    body: dict[str, object] = response.json()
+    return body
+
+
+def _owned_payload(
+    client: TestClient, headers: dict[str, str], **extra: object
+) -> dict[str, object]:
+{% for p in parents if not p.nullable %}
+    extra.setdefault("{{ p.snake }}_id", _create(client, headers, "/{{ p.plural }}/", {{ p.payload }})["id"])
+{% endfor %}
+{% if not parents | rejectattr("nullable") | list %}
+    del client, headers
+{% endif %}
+    return _payload(**extra)
+
+
+def test_create_{{ me }}_rejects_invalid_input(
+    client: TestClient, normal_user_token_headers: dict[str, str]
+) -> None:
+    data = _owned_payload(client, normal_user_token_headers, {{ bad_field }}={{ bad_value }})
+    response = client.post(f"{API}/{{ plural }}/", headers=normal_user_token_headers, json=data)
+    assert response.status_code == 422
+
+
+def test_create_and_read_{{ me }}(
+    client: TestClient, normal_user_token_headers: dict[str, str]
+) -> None:
+{% if nullable_nested %}
+{% for p in nullable_nested %}
+    {{ p.snake }} = _create(client, normal_user_token_headers, "/{{ p.plural }}/", {{ p.payload }})
+{% endfor %}
+    data = _owned_payload(client, normal_user_token_headers, {{ nullable_nested | map(attribute="arg") | join(", ") }})
+{% else %}
+    data = _owned_payload(client, normal_user_token_headers)
+{% endif %}
+    created = _create(client, normal_user_token_headers, "/{{ plural }}/", data)
+    read = client.get(f"{API}/{{ plural }}/{created['id']}", headers=normal_user_token_headers)
+    assert read.status_code == 200, read.text
+{% for p in parents %}
+    assert read.json()["{{ p.snake }}_id"] == data.get("{{ p.snake }}_id")
+{% endfor %}
+{% for m in many_to_many %}
+    assert read.json()["{{ m.snake }}_ids"] == []
+{% endfor %}
+{% if nests %}
+{% for p in parents if p.nested %}
+    assert read.json()["{{ p.snake }}"]["id"] == data["{{ p.snake }}_id"]
+{% endfor %}
+{% for m in many_to_many if m.nested %}
+    assert read.json()["{{ m.plural }}"] == []
+{% endfor %}
+{% endif %}
+    listed = client.get(f"{API}/{{ plural }}/", headers=normal_user_token_headers)
+    assert listed.status_code == 200
+    assert listed.json()["count"] >= 1
+{% if nests %}
+{% for p in parents if p.nested %}
+    assert "{{ p.snake }}" not in listed.json()["data"][0]
+{% endfor %}
+{% endif %}
+
+
+def test_{{ me }}_cross_user_forbidden(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    superuser_token_headers: dict[str, str],
+) -> None:
+    data = _owned_payload(client, superuser_token_headers)
+    created = _create(client, superuser_token_headers, "/{{ plural }}/", data)
+    response = client.get(f"{API}/{{ plural }}/{created['id']}", headers=normal_user_token_headers)
+    assert response.status_code == 403
+    missing = client.get(f"{API}/{{ plural }}/{uuid.uuid4()}", headers=normal_user_token_headers)
+    assert missing.status_code == 404
+{% for p in parents %}
+
+
+def test_{{ me }}_rejects_another_users_{{ p.snake }}(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    superuser_token_headers: dict[str, str],
+) -> None:
+    foreign = _create(client, superuser_token_headers, "/{{ p.plural }}/", {{ p.payload }})
+    data = _owned_payload(client, normal_user_token_headers, {{ p.snake }}_id=foreign["id"])
+    response = client.post(f"{API}/{{ plural }}/", headers=normal_user_token_headers, json=data)
+    assert response.status_code == 404
+    nested = client.get(f"{API}/{{ p.plural }}/{foreign['id']}/{{ plural }}", headers=normal_user_token_headers)
+    assert nested.status_code == 404
+
+
+def test_{{ me }}_{{ p.snake }}_delete_{{ p.mode }}(
+    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
+) -> None:
+{% if p.nullable %}
+    {{ p.snake }} = _create(client, normal_user_token_headers, "/{{ p.plural }}/", {{ p.payload }})
+    data = _owned_payload(client, normal_user_token_headers, {{ p.snake }}_id={{ p.snake }}["id"])
+{% else %}
+    data = _owned_payload(client, normal_user_token_headers)
+{% endif %}
+    created = _create(client, normal_user_token_headers, "/{{ plural }}/", data)
+{% if p.restrict %}
+    with pytest.raises(IntegrityError):
+        client.delete(f"{API}/{{ p.plural }}/{ {{ p.ref }} }", headers=normal_user_token_headers)
+    db.rollback()
+{% else %}
+    deleted = client.delete(f"{API}/{{ p.plural }}/{ {{ p.ref }} }", headers=normal_user_token_headers)
+    assert deleted.status_code == 200, deleted.text
+    db.expire_all()
+{% endif %}
+    read = client.get(f"{API}/{{ plural }}/{created['id']}", headers=normal_user_token_headers)
+{% if p.cascade %}
+    assert read.status_code == 404
+{% elif p.nullable %}
+    assert read.status_code == 200, read.text
+    assert read.json()["{{ p.snake }}_id"] is None
+{% else %}
+    assert read.status_code == 200, read.text
+{% endif %}
+
+
+def test_list_{{ p.snake }}_{{ plural }}(
+    client: TestClient, normal_user_token_headers: dict[str, str]
+) -> None:
+{% if p.nullable %}
+    {{ p.snake }} = _create(client, normal_user_token_headers, "/{{ p.plural }}/", {{ p.payload }})
+    data = _owned_payload(client, normal_user_token_headers, {{ p.snake }}_id={{ p.snake }}["id"])
+{% else %}
+    data = _owned_payload(client, normal_user_token_headers)
+{% endif %}
+    created = _create(client, normal_user_token_headers, "/{{ plural }}/", data)
+    listed = client.get(f"{API}/{{ p.plural }}/{ {{ p.ref }} }/{{ plural }}", headers=normal_user_token_headers)
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()["data"]] == [created["id"]]
+{% endfor %}
+{% for m in many_to_many %}
+
+
+def test_{{ me }}_rejects_another_users_{{ m.snake }}(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    superuser_token_headers: dict[str, str],
+) -> None:
+    foreign = _create(client, superuser_token_headers, "/{{ m.plural }}/", {{ m.payload }})
+    data = _owned_payload(client, normal_user_token_headers, {{ m.snake }}_ids=[foreign["id"]])
+    response = client.post(f"{API}/{{ plural }}/", headers=normal_user_token_headers, json=data)
+    assert response.status_code == 404
+
+
+def test_{{ me }}_{{ m.plural }}_dedupe_and_replace(
+    client: TestClient, normal_user_token_headers: dict[str, str]
+) -> None:
+    headers = normal_user_token_headers
+    first = _create(client, headers, "/{{ m.plural }}/", {{ m.payload }})["id"]
+    second = _create(client, headers, "/{{ m.plural }}/", {{ m.payload }})["id"]
+    data = _owned_payload(client, headers, {{ m.snake }}_ids=[first, first])
+    created = _create(client, headers, "/{{ plural }}/", data)
+    assert created["{{ m.snake }}_ids"] == [first]
+    replaced = client.put(f"{API}/{{ plural }}/{created['id']}/{{ m.plural }}", headers=headers, json={"{{ m.snake }}_ids": [second, second, first]})
+    assert replaced.status_code == 200, replaced.text
+    assert sorted(replaced.json()["{{ m.snake }}_ids"]) == sorted([second, first])
+    cleared = client.put(f"{API}/{{ plural }}/{created['id']}/{{ m.plural }}", headers=headers, json={"{{ m.snake }}_ids": []})
+    assert cleared.json()["{{ m.snake }}_ids"] == []
+{% endfor %}
+{% if nests %}
+
+
+def test_{{ me }}_detail_query_count_is_constant(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    db: Session,
+    assert_max_queries: QueryBudget,
+) -> None:
+    headers = normal_user_token_headers
+{% for m in many_to_many %}
+    tags = [_create(client, headers, "/{{ m.plural }}/", {{ m.payload }})["id"] for _ in range(5)]
+    data = _owned_payload(client, headers, {{ m.snake }}_ids=tags)
+{% endfor %}
+{% if not many_to_many %}
+    data = _owned_payload(client, headers)
+{% endif %}
+    created = _create(client, headers, "/{{ plural }}/", data)
+    client.get(f"{API}/{{ plural }}/{created['id']}", headers=headers)
+    with assert_max_queries(db, 12) as statements:
+        detail = client.get(f"{API}/{{ plural }}/{created['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert statements
+{% endif %}
+{% if event %}
+
+
+def test_create_{{ me }}_writes_outbox_event(client: TestClient, normal_user_token_headers: dict[str, str], db: Session) -> None:
+    data = _owned_payload(client, normal_user_token_headers)
+    created = _create(client, normal_user_token_headers, "/{{ plural }}/", data)
+    events = db.exec(select(OutboxEvent).where(col(OutboxEvent.type) == "{{ me }}.created")).all()
+    assert [event.payload["{{ me }}_id"] for event in events] == [created["id"]]
+{% endif %}
