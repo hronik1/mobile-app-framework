@@ -1,0 +1,106 @@
+_templates_suffix: .jinja
+_min_copier_version: "9.0.0"
+_answers_file: .copier-answers.yml
+
+_exclude:
+  - .git
+  - .agents/skills/fastapi
+  - .agents/skills/sqlmodel
+  - .claude/skills/fastapi
+  - .claude/skills/sqlmodel
+  - "**/.venv"
+  - "**/node_modules"
+  - "**/__pycache__"
+  - "**/.pytest_cache"
+  - "**/.ruff_cache"
+  - "**/.mypy_cache"
+  - frontend/dist
+  - verify-out
+  - /.env
+  - docs/rfcs
+  - docs/rfcs/**
+  - ops/verify/contracts/mobile-*
+
+_tasks:
+  - python3 scripts/scaffold-answers.py
+  - python3 scripts/init-env
+
+project_name:
+  type: str
+  help: Human-readable app name
+  default: Full Stack FastAPI Project
+
+project_slug:
+  type: str
+  help: Lowercase app identifier, used for package and image names
+  default: fastapi-full-stack-template
+  validator: >-
+    {% if not project_slug | regex_search('^[a-z0-9][a-z0-9-]*$') %}
+    project_slug must match ^[a-z0-9][a-z0-9-]*$
+    {% endif %}
+
+bundle_id:
+  type: str
+  help: iOS bundle identifier and Android package
+  default: com.example.app
+  validator: >-
+    {% if not bundle_id | regex_search('^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$') %}
+    bundle_id must be a dotted identifier such as com.example.app
+    {% endif %}
+
+domain:
+  type: str
+  help: Public domain of the deployed app
+  default: example.com
+
+async:
+  type: str
+  help: Background work
+  choices: ["none", "outbox", "outbox+workflows"]
+  default: outbox
+
+web:
+  type: bool
+  help: React web client
+  default: true
+
+search:
+  type: str
+  choices: ["none", "postgres", "opensearch"]
+  default: "none"
+
+cache:
+  type: str
+  choices: ["none", "in-process", "valkey"]
+  default: in-process
+
+flags:
+  type: str
+  choices: ["none", "flagd"]
+  default: flagd
+
+observability:
+  type: str
+  choices: ["none", "otlp", "lgtm"]
+  default: otlp
+
+llm:
+  type: str
+  help: On-device LLM runtime
+  choices: ["none", "llama.rn"]
+  default: llama.rn
+
+push:
+  type: str
+  choices: ["none", "expo", "direct"]
+  default: expo
+
+realtime:
+  type: str
+  choices: ["none", "postgres", "valkey"]
+  default: postgres
+
+deploy_driver:
+  type: str
+  choices: ["actions-argo", "octopus"]
+  default: actions-argo
