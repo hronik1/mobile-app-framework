@@ -1,4 +1,10 @@
-from scripts.new_resource.spec import FieldSpec, ResourceSpec, plural, snake
+from scripts.new_resource.spec import (
+    FieldSpec,
+    ParentSpec,
+    ResourceSpec,
+    plural,
+    snake,
+)
 
 SAMPLES = {
     "str": '"sample"',
@@ -23,13 +29,63 @@ def invalid_field(spec: ResourceSpec) -> FieldSpec:
     return spec.fields[0]
 
 
+def _parent_lines(
+    parent: ParentSpec, parent_name: str, parent_fields: dict[str, str]
+) -> list[str]:
+    headers = "normal_user_token_headers"
+    if not parent.nullable:
+        return [f"    data = _owned_payload(client, {headers})"]
+    return [
+        f'    {parent_name} = _create(client, {headers}, "/{plural(parent_name)}/", {parent_fields[parent.name]})',
+        f'    data = _owned_payload(client, {headers}, {parent_name}_id={parent_name}["id"])',
+    ]
+
+
+def _nested_parent_lines(
+    spec: ResourceSpec, parent_fields: dict[str, str]
+) -> list[str]:
+    headers = "normal_user_token_headers"
+    nullable = [p for p in spec.parents if p.nullable and snake(p.name) in spec.nests]
+    if not nullable:
+        return [f"    data = _owned_payload(client, {headers})"]
+    lines = []
+    args = []
+    for p in nullable:
+        parent_name = snake(p.name)
+        lines.append(
+            f'    {parent_name} = _create(client, {headers}, "/{plural(parent_name)}/", {parent_fields[p.name]})'
+        )
+        args.append(f'{parent_name}_id={parent_name}["id"]')
+    lines.append(f"    data = _owned_payload(client, {headers}, {', '.join(args)})")
+    return lines
+
+
+def _delete_lines(parent: ParentSpec, parent_name: str, parent_ref: str) -> list[str]:
+    call = (
+        f'client.delete(f"{{API}}/{plural(parent_name)}/{{{parent_ref}}}", '
+        "headers=normal_user_token_headers)"
+    )
+    if parent.on_delete == "restrict":
+        return [
+            "    with pytest.raises(IntegrityError):",
+            f"        {call}",
+            "    db.rollback()",
+        ]
+    return [
+        f"    deleted = {call}",
+        "    assert deleted.status_code == 200, deleted.text",
+        "    db.expire_all()",
+    ]
+
+
 def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
     me = snake(spec.name)
     base = plural(me)
     required_parents = [p for p in spec.parents if not p.nullable]
-    lines = [
-        "import uuid",
-        "",
+    lines = ["import uuid", ""]
+    if any(p.on_delete == "restrict" for p in spec.parents):
+        lines += ["import pytest", "from sqlalchemy.exc import IntegrityError", ""]
+    lines += [
         "from fastapi.testclient import TestClient",
         "from sqlmodel import Session, col, select",
         "",
@@ -89,7 +145,7 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
         f"def test_create_and_read_{me}(",
         "    client: TestClient, normal_user_token_headers: dict[str, str]",
         ") -> None:",
-        "    data = _owned_payload(client, normal_user_token_headers)",
+        *_nested_parent_lines(spec, parent_fields),
         f'    created = _create(client, normal_user_token_headers, "/{base}/", data)',
         f"    read = client.get(f\"{{API}}/{base}/{{created['id']}}\", headers=normal_user_token_headers)",
         "    assert read.status_code == 200, read.text",
@@ -138,6 +194,9 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
     ]
     for p in spec.parents:
         parent_name = snake(p.name)
+        parent_ref = (
+            f"{parent_name}['id']" if p.nullable else f"data['{parent_name}_id']"
+        )
         lines += [
             "",
             f"def test_{me}_rejects_another_users_{parent_name}(",
@@ -156,11 +215,9 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
             f"def test_{me}_{parent_name}_delete_{p.on_delete.replace('-', '_')}(",
             "    client: TestClient, normal_user_token_headers: dict[str, str], db: Session",
             ") -> None:",
-            "    data = _owned_payload(client, normal_user_token_headers)",
+            *_parent_lines(p, parent_name, parent_fields),
             f'    created = _create(client, normal_user_token_headers, "/{base}/", data)',
-            f"    deleted = client.delete(f\"{{API}}/{plural(parent_name)}/{{data['{parent_name}_id']}}\", headers=normal_user_token_headers)",
-            "    assert deleted.status_code == 200, deleted.text",
-            "    db.expire_all()",
+            *_delete_lines(p, parent_name, parent_ref),
             f"    read = client.get(f\"{{API}}/{base}/{{created['id']}}\", headers=normal_user_token_headers)",
         ]
         if p.on_delete == "cascade":
@@ -176,9 +233,9 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
             f"def test_list_{parent_name}_{base}(",
             "    client: TestClient, normal_user_token_headers: dict[str, str]",
             ") -> None:",
-            "    data = _owned_payload(client, normal_user_token_headers)",
+            *_parent_lines(p, parent_name, parent_fields),
             f'    created = _create(client, normal_user_token_headers, "/{base}/", data)',
-            f"    listed = client.get(f\"{{API}}/{plural(parent_name)}/{{data['{parent_name}_id']}}/{base}\", headers=normal_user_token_headers)",
+            f'    listed = client.get(f"{{API}}/{plural(parent_name)}/{{{parent_ref}}}/{base}", headers=normal_user_token_headers)',
             "    assert listed.status_code == 200, listed.text",
             '    assert [row["id"] for row in listed.json()["data"]] == [created["id"]]',
             "",

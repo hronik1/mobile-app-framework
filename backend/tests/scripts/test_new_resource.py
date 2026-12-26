@@ -147,3 +147,70 @@ def test_rejects_invalid_input(
     assert run(repo, *args) == 2
     assert message in capsys.readouterr().err
     assert not (repo / "backend" / "app" / "resources" / "memo").exists()
+
+
+def test_nested_parent_without_many_to_many_imports_cast(repo: Path) -> None:
+    assert run(repo, "Shelf", "--fields", "title:str") == 0
+    assert (
+        run(
+            repo,
+            "Memo",
+            "--fields",
+            "title:str",
+            "--belongs-to",
+            "Shelf",
+            "--nest",
+            "shelf",
+        )
+        == 0
+    )
+    service = repo / "backend" / "app" / "resources" / "memo" / "service.py"
+    source = service.read_text()
+    assert "from typing import Any, cast" in source
+    compile(source, str(service), "exec")
+
+
+def test_set_null_tests_create_their_own_parent(repo: Path) -> None:
+    assert run(repo, "Shelf", "--fields", "title:str") == 0
+    assert (
+        run(
+            repo,
+            "Memo",
+            "--fields",
+            "title:str",
+            "--belongs-to",
+            "Shelf:set-null",
+            "--nest",
+            "shelf",
+        )
+        == 0
+    )
+    tests = (
+        repo / "backend" / "tests" / "resources" / "memo" / "test_memo.py"
+    ).read_text()
+    assert "data['shelf_id']" not in tests
+    assert 'shelf_id=shelf["id"]' in tests
+    assert "shelf['id']" in tests
+    models = (repo / "backend" / "app" / "resources" / "memo" / "models.py").read_text()
+    assert "from app.resources.shelf.models import Shelf" in models
+
+
+def test_restrict_tests_expect_parent_delete_to_fail(repo: Path) -> None:
+    assert run(repo, "Shelf", "--fields", "title:str") == 0
+    assert (
+        run(
+            repo,
+            "Memo",
+            "--fields",
+            "title:str",
+            "--belongs-to",
+            "Shelf:restrict",
+        )
+        == 0
+    )
+    tests = (
+        repo / "backend" / "tests" / "resources" / "memo" / "test_memo.py"
+    ).read_text()
+    restrict = tests.split("def test_memo_shelf_delete_restrict(")[1].split("\ndef ")[0]
+    assert "pytest.raises(IntegrityError)" in restrict
+    assert "deleted.status_code == 200" not in restrict
