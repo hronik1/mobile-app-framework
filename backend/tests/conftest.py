@@ -25,6 +25,8 @@ from app.db.provision import (
 )
 from app.main import app
 from app.storage import MemoryStorage, get_storage, provider
+from tests.query_count import QueryBudget
+from tests.query_count import assert_max_queries as query_budget
 from tests.utils.flags import flags
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
@@ -152,6 +154,11 @@ def _truncate(database: str) -> None:
             conn.exec_driver_sql(truncate.as_string(None))
     _seed(engine)
     engine.dispose()
+
+
+@pytest.fixture
+def assert_max_queries() -> QueryBudget:
+    return query_budget
 
 
 @pytest.fixture
