@@ -1,5 +1,6 @@
 import Constants from "expo-constants"
 
+import { attachTraceparent } from "../api/traceparent"
 import { client } from "../client/client.gen"
 import { tokenStorage } from "./storage"
 import { upgradeGate } from "./upgrade"
@@ -34,6 +35,9 @@ export function configureApi(): void {
     auth: async () => (await tokenStorage.read()) ?? undefined,
     headers: { "X-App-Version": appVersion },
   })
+  if (!client.interceptors.request.exists(attachTraceparent)) {
+    client.interceptors.request.use(attachTraceparent)
+  }
   if (!client.interceptors.response.exists(detectUpgrade)) {
     client.interceptors.response.use(detectUpgrade)
   }

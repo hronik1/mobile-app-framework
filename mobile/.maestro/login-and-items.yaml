@@ -1,0 +1,26 @@
+appId: com.example.app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: email-input
+- inputText: ${EMAIL}
+- tapOn:
+    id: password-input
+- inputText: ${PASSWORD}
+- tapOn:
+    id: login-button
+- assertVisible:
+    id: user-email
+- scrollUntilVisible:
+    element:
+      id: item-title-input
+- tapOn:
+    id: item-title-input
+- inputText: ${ITEM_TITLE}
+- tapOn:
+    id: item-create-button
+- assertVisible:
+    text: ${ITEM_TITLE}
+- assertVisible:
+    id: last-trace-id
