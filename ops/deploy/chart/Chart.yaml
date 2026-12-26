@@ -1,0 +1,5 @@
+apiVersion: v2
+name: maf
+description: Backend API, worker, and in-cluster dependencies on k3s with Argo CD.
+type: application
+version: 0.1.0

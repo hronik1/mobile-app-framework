@@ -1,0 +1,29 @@
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+config:
+  frontendHost: http://api.localhost
+
+secrets:
+  create: true
+  values:
+    SECRET_KEY: ci-only-secret-key-not-for-production
+    FIRST_SUPERUSER: admin@example.com
+    FIRST_SUPERUSER_PASSWORD: ci-only-superuser-password
+
+postgres:
+  instances: 1
+  storage:
+    size: 1Gi
+  maxConnections: 100
+  overheadConnections: 20
+
+api:
+  replicas: 1
+  maxReplicas: 2
+  canary:
+    pause: 1s
+
+ingress:
+  host: api.localhost
+  clusterIssuer: selfsigned

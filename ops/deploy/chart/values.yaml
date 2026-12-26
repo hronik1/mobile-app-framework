@@ -1,0 +1,110 @@
+image:
+  repository: ghcr.io/mobile-app-framework/backend
+  digest: ""
+  pullPolicy: IfNotPresent
+
+config:
+  projectName: Mobile App Framework
+  frontendHost: http://localhost:5173
+  minSupportedAppVersion: "0.0.0"
+
+secrets:
+  create: true
+  name: maf-secrets
+  existingSecret: ""
+  values:
+    SECRET_KEY: ""
+    FIRST_SUPERUSER: admin@example.com
+    FIRST_SUPERUSER_PASSWORD: ""
+    DATABASE_URL: ""
+
+postgres:
+  enabled: true
+  image: ghcr.io/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
+  instances: 1
+  database: app
+  owner: app
+  storage:
+    size: 2Gi
+    storageClass: local-path
+  maxConnections: 100
+  overheadConnections: 20
+
+api:
+  replicas: 1
+  maxReplicas: 2
+  processes: 4
+  dbPoolSize: 2
+  dbMaxOverflow: 1
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+  canary:
+    pause: 30s
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+worker:
+  replicas: 1
+  maxReplicas: 1
+  dbPoolSize: 2
+  dbMaxOverflow: 1
+  terminationGracePeriodSeconds: 60
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+prestart:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+
+ingress:
+  enabled: true
+  className: traefik
+  host: ""
+  clusterIssuer: ""
+
+otelCollector:
+  enabled: true
+  image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+
+flagd:
+  enabled: true
+  image: ghcr.io/open-feature/flagd:v0.20.0@sha256:be9182385b650dbfed23502de60c3d6f0081cfa982ec0b25b59e82b13e7bcf61
+  flags: |
+    {
+    	"$schema": "https://flagd.dev/schema/v0/flags.json",
+    	"flags": {
+    		"welcome_banner": {
+    			"state": "ENABLED",
+    			"variants": {
+    				"anonymous": "Welcome from flagd",
+    				"signed_in": "Welcome back"
+    			},
+    			"defaultVariant": "anonymous",
+    			"targeting": { "if": [{ "var": "user_id" }, "signed_in", null] }
+    		},
+    		"internal_example": {
+    			"state": "ENABLED",
+    			"variants": { "on": true, "off": false },
+    			"defaultVariant": "off"
+    		}
+    	}
+    }
+
+valkey:
+  enabled: false
+  image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+
+temporal:
+  enabled: false
+  image: temporalio/temporal:1.11.0@sha256:6a61f3ebaed5f315cec908d140fc2837d2f81ff8bacd006cbbcb9ad7285ed1fa
+  namespace: default
+  taskQueue: app-workflows
+
+hpa:
+  enabled: false
+  minReplicas: 1
+  targetCPUUtilizationPercentage: 70

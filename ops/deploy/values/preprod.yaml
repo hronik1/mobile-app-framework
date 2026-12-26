@@ -1,0 +1,26 @@
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+config:
+  frontendHost: https://preprod.example.com
+
+secrets:
+  create: false
+  existingSecret: maf-secrets
+
+postgres:
+  instances: 1
+  storage:
+    size: 5Gi
+  maxConnections: 100
+  overheadConnections: 20
+
+api:
+  replicas: 1
+  maxReplicas: 2
+  canary:
+    pause: 15s
+
+ingress:
+  host: preprod.example.com
+  clusterIssuer: letsencrypt
