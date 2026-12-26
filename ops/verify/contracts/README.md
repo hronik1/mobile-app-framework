@@ -9,3 +9,5 @@ cd backend && python -c "import app.main, json; print(json.dumps(app.main.app.op
 ```
 
 See [Changing an existing resource](../../docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource).
+
+Each mobile release also adds `mobile-<version>/`, a copy of that release's `openapi.json` and `mobile/src/client/`. `./verify api` checks every snapshot at or above the minimum supported app version, see [Old-client contract test](../../docs/rfcs/0001/a-backend-and-data.md#changing-an-existing-resource).

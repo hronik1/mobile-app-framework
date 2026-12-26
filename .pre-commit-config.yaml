@@ -14,10 +14,11 @@ repos:
             (?x)^(
                 frontend/src/client/.*|
                 mobile/src/client/.*|
+                ops/verify/contracts/[^/]+/client/.*|
                 backend/app/email-templates/.*
             )$
       - id: trailing-whitespace
-        exclude: ^(frontend|mobile)/src/client/.*
+        exclude: ^((frontend|mobile)/src/client/|ops/verify/contracts/[^/]+/client/).*
   - repo: https://github.com/crate-ci/typos
     rev: 7f9d0819ca1c008ade73f4b41fa9d258d48f605b # frozen: v1.51.1
     hooks:
