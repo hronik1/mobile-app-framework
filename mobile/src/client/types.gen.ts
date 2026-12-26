@@ -161,6 +161,203 @@ export type NewPassword = {
 };
 
 /**
+ * NoteCreate
+ */
+export type NoteCreate = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Body
+     */
+    body?: string;
+    /**
+     * Notebook Id
+     */
+    notebook_id: string;
+    /**
+     * Tag Ids
+     */
+    tag_ids?: Array<string>;
+};
+
+/**
+ * NoteDetail
+ */
+export type NoteDetail = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Body
+     */
+    body?: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+    /**
+     * Notebook Id
+     */
+    notebook_id: string;
+    /**
+     * Tag Ids
+     */
+    tag_ids?: Array<string>;
+    notebook: NotebookPublic;
+    /**
+     * Tags
+     */
+    tags: Array<TagPublic>;
+};
+
+/**
+ * NotePublic
+ */
+export type NotePublic = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Body
+     */
+    body?: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+    /**
+     * Notebook Id
+     */
+    notebook_id: string;
+    /**
+     * Tag Ids
+     */
+    tag_ids?: Array<string>;
+};
+
+/**
+ * NoteTagIds
+ */
+export type NoteTagIds = {
+    /**
+     * Tag Ids
+     */
+    tag_ids: Array<string>;
+};
+
+/**
+ * NoteUpdate
+ */
+export type NoteUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Body
+     */
+    body?: string | null;
+    /**
+     * Notebook Id
+     */
+    notebook_id?: string | null;
+    /**
+     * Tag Ids
+     */
+    tag_ids?: Array<string> | null;
+};
+
+/**
+ * NotebookCreate
+ */
+export type NotebookCreate = {
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * NotebookPublic
+ */
+export type NotebookPublic = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+};
+
+/**
+ * NotebookUpdate
+ */
+export type NotebookUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+};
+
+/**
+ * NotebooksPublic
+ */
+export type NotebooksPublic = {
+    /**
+     * Data
+     */
+    data: Array<NotebookPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * NotesPublic
+ */
+export type NotesPublic = {
+    /**
+     * Data
+     */
+    data: Array<NotePublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * PrivateUserCreate
  */
 export type PrivateUserCreate = {
@@ -180,6 +377,62 @@ export type PrivateUserCreate = {
      * Is Verified
      */
     is_verified?: boolean;
+};
+
+/**
+ * TagCreate
+ */
+export type TagCreate = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagPublic
+ */
+export type TagPublic = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Owner Id
+     */
+    owner_id: string;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+};
+
+/**
+ * TagUpdate
+ */
+export type TagUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+};
+
+/**
+ * TagsPublic
+ */
+export type TagsPublic = {
+    /**
+     * Data
+     */
+    data: Array<TagPublic>;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -960,6 +1213,522 @@ export type itemsUpdateItemResponses = {
 };
 
 export type itemsUpdateItemResponse = itemsUpdateItemResponses[keyof itemsUpdateItemResponses];
+
+export type notebooksReadNotebooksData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/notebooks/';
+};
+
+export type notebooksReadNotebooksErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksReadNotebooksError = notebooksReadNotebooksErrors[keyof notebooksReadNotebooksErrors];
+
+export type notebooksReadNotebooksResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotebooksPublic;
+};
+
+export type notebooksReadNotebooksResponse = notebooksReadNotebooksResponses[keyof notebooksReadNotebooksResponses];
+
+export type notebooksCreateNotebookData = {
+    body: NotebookCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notebooks/';
+};
+
+export type notebooksCreateNotebookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksCreateNotebookError = notebooksCreateNotebookErrors[keyof notebooksCreateNotebookErrors];
+
+export type notebooksCreateNotebookResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotebookPublic;
+};
+
+export type notebooksCreateNotebookResponse = notebooksCreateNotebookResponses[keyof notebooksCreateNotebookResponses];
+
+export type notebooksDeleteNotebookData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notebooks/{id}';
+};
+
+export type notebooksDeleteNotebookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksDeleteNotebookError = notebooksDeleteNotebookErrors[keyof notebooksDeleteNotebookErrors];
+
+export type notebooksDeleteNotebookResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type notebooksDeleteNotebookResponse = notebooksDeleteNotebookResponses[keyof notebooksDeleteNotebookResponses];
+
+export type notebooksReadNotebookData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notebooks/{id}';
+};
+
+export type notebooksReadNotebookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksReadNotebookError = notebooksReadNotebookErrors[keyof notebooksReadNotebookErrors];
+
+export type notebooksReadNotebookResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotebookPublic;
+};
+
+export type notebooksReadNotebookResponse = notebooksReadNotebookResponses[keyof notebooksReadNotebookResponses];
+
+export type notebooksUpdateNotebookData = {
+    body: NotebookUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notebooks/{id}';
+};
+
+export type notebooksUpdateNotebookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksUpdateNotebookError = notebooksUpdateNotebookErrors[keyof notebooksUpdateNotebookErrors];
+
+export type notebooksUpdateNotebookResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotebookPublic;
+};
+
+export type notebooksUpdateNotebookResponse = notebooksUpdateNotebookResponses[keyof notebooksUpdateNotebookResponses];
+
+export type notebooksReadNotebookNotesData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/notebooks/{id}/notes';
+};
+
+export type notebooksReadNotebookNotesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notebooksReadNotebookNotesError = notebooksReadNotebookNotesErrors[keyof notebooksReadNotebookNotesErrors];
+
+export type notebooksReadNotebookNotesResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotesPublic;
+};
+
+export type notebooksReadNotebookNotesResponse = notebooksReadNotebookNotesResponses[keyof notebooksReadNotebookNotesResponses];
+
+export type tagsReadTagsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/tags/';
+};
+
+export type tagsReadTagsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsReadTagsError = tagsReadTagsErrors[keyof tagsReadTagsErrors];
+
+export type tagsReadTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagsPublic;
+};
+
+export type tagsReadTagsResponse = tagsReadTagsResponses[keyof tagsReadTagsResponses];
+
+export type tagsCreateTagData = {
+    body: TagCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/tags/';
+};
+
+export type tagsCreateTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsCreateTagError = tagsCreateTagErrors[keyof tagsCreateTagErrors];
+
+export type tagsCreateTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagPublic;
+};
+
+export type tagsCreateTagResponse = tagsCreateTagResponses[keyof tagsCreateTagResponses];
+
+export type tagsDeleteTagData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tags/{id}';
+};
+
+export type tagsDeleteTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsDeleteTagError = tagsDeleteTagErrors[keyof tagsDeleteTagErrors];
+
+export type tagsDeleteTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type tagsDeleteTagResponse = tagsDeleteTagResponses[keyof tagsDeleteTagResponses];
+
+export type tagsReadTagData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tags/{id}';
+};
+
+export type tagsReadTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsReadTagError = tagsReadTagErrors[keyof tagsReadTagErrors];
+
+export type tagsReadTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagPublic;
+};
+
+export type tagsReadTagResponse = tagsReadTagResponses[keyof tagsReadTagResponses];
+
+export type tagsUpdateTagData = {
+    body: TagUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tags/{id}';
+};
+
+export type tagsUpdateTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsUpdateTagError = tagsUpdateTagErrors[keyof tagsUpdateTagErrors];
+
+export type tagsUpdateTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagPublic;
+};
+
+export type tagsUpdateTagResponse = tagsUpdateTagResponses[keyof tagsUpdateTagResponses];
+
+export type notesReadNotesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/notes/';
+};
+
+export type notesReadNotesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesReadNotesError = notesReadNotesErrors[keyof notesReadNotesErrors];
+
+export type notesReadNotesResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotesPublic;
+};
+
+export type notesReadNotesResponse = notesReadNotesResponses[keyof notesReadNotesResponses];
+
+export type notesCreateNoteData = {
+    body: NoteCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notes/';
+};
+
+export type notesCreateNoteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesCreateNoteError = notesCreateNoteErrors[keyof notesCreateNoteErrors];
+
+export type notesCreateNoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotePublic;
+};
+
+export type notesCreateNoteResponse = notesCreateNoteResponses[keyof notesCreateNoteResponses];
+
+export type notesDeleteNoteData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notes/{id}';
+};
+
+export type notesDeleteNoteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesDeleteNoteError = notesDeleteNoteErrors[keyof notesDeleteNoteErrors];
+
+export type notesDeleteNoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type notesDeleteNoteResponse = notesDeleteNoteResponses[keyof notesDeleteNoteResponses];
+
+export type notesReadNoteData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notes/{id}';
+};
+
+export type notesReadNoteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesReadNoteError = notesReadNoteErrors[keyof notesReadNoteErrors];
+
+export type notesReadNoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: NoteDetail;
+};
+
+export type notesReadNoteResponse = notesReadNoteResponses[keyof notesReadNoteResponses];
+
+export type notesUpdateNoteData = {
+    body: NoteUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notes/{id}';
+};
+
+export type notesUpdateNoteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesUpdateNoteError = notesUpdateNoteErrors[keyof notesUpdateNoteErrors];
+
+export type notesUpdateNoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotePublic;
+};
+
+export type notesUpdateNoteResponse = notesUpdateNoteResponses[keyof notesUpdateNoteResponses];
+
+export type notesReplaceNoteTagsData = {
+    body: NoteTagIds;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/notes/{id}/tags';
+};
+
+export type notesReplaceNoteTagsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type notesReplaceNoteTagsError = notesReplaceNoteTagsErrors[keyof notesReplaceNoteTagsErrors];
+
+export type notesReplaceNoteTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotePublic;
+};
+
+export type notesReplaceNoteTagsResponse = notesReplaceNoteTagsResponses[keyof notesReplaceNoteTagsResponses];
 
 export type privateCreateUserData = {
     body: PrivateUserCreate;
