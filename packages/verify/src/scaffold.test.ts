@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { envValues, parseAnswers, parseFeatures, rotationProblems, secretProblems } from "./copier-scaffold";
 import { migratorUrl, stripAutogenerateMarkers } from "./scaffold";
+
+const ENV = [
+	'PROJECT_NAME="Scaffold Probe"',
+	"SECRET_KEY=aaa",
+	"FIRST_SUPERUSER_PASSWORD=bbb",
+	"POSTGRES_PASSWORD=ccc",
+	"APP_MIGRATOR_PASSWORD=ddd",
+	"APP_RUNTIME_PASSWORD=eee",
+	"MINIO_ROOT_PASSWORD=fff",
+	"",
+].join("\n");
 
 describe("scaffold", () => {
 	test("removes the alembic autogenerate marker comments", () => {
@@ -9,5 +21,40 @@ describe("scaffold", () => {
 	test("builds the migrator URL from the stack env", () => {
 		const url = migratorUrl({ APP_MIGRATOR_PASSWORD: "p@ss", POSTGRES_DB: "app" });
 		expect(url).toBe(`postgresql://app_migrator:${encodeURIComponent("p@ss")}@db:5432/app`);
+	});
+});
+
+describe("copier scaffold", () => {
+	test("parses copier answers, including quoted values and booleans", () => {
+		const answers = parseAnswers("_commit: 533fcbc\nproject_name: Scaffold Probe\nproject_slug: 'it''s'\nweb: false\n");
+		expect(answers).toEqual({ _commit: "533fcbc", project_name: "Scaffold Probe", project_slug: "it's", web: "false" });
+	});
+	test("parses the framework.yml feature map", () => {
+		expect(parseFeatures("# comment\nfeatures: { web: false, push: none, llm: llama.rn }\n")).toEqual({
+			web: "false",
+			push: "none",
+			llm: "llama.rn",
+		});
+		expect(parseFeatures("nothing here\n")).toEqual({});
+	});
+	test("reads .env values and strips surrounding quotes", () => {
+		expect(envValues(ENV).PROJECT_NAME).toBe("Scaffold Probe");
+		expect(envValues(ENV).SECRET_KEY).toBe("aaa");
+	});
+	test("accepts distinct fresh secrets", () => {
+		expect(secretProblems(ENV)).toEqual([]);
+	});
+	test("rejects leftover placeholders, missing secrets, and duplicates", () => {
+		expect(secretProblems(ENV.replace("SECRET_KEY=aaa", "SECRET_KEY=changethis"))).toContain(".env still contains changethis");
+		expect(secretProblems(ENV.replace("POSTGRES_PASSWORD=ccc\n", ""))).toContain(".env has no POSTGRES_PASSWORD");
+		expect(secretProblems(ENV.replace("MINIO_ROOT_PASSWORD=fff", "MINIO_ROOT_PASSWORD=aaa"))).toContain(".env secrets are not distinct");
+	});
+	test("requires --force to rotate every secret", () => {
+		const rotated = ENV.replace(/=(aaa|bbb|ccc|ddd|eee|fff)/g, "=$1-new");
+		expect(rotationProblems(ENV, rotated)).toEqual([]);
+		expect(rotationProblems(ENV, ENV)).toContain("init-env --force kept the old SECRET_KEY");
+		expect(rotationProblems(ENV, rotated.replace("MINIO_ROOT_PASSWORD=fff-new", "MINIO_ROOT_PASSWORD=fff"))).toEqual([
+			"init-env --force kept the old MINIO_ROOT_PASSWORD",
+		]);
 	});
 });
