@@ -1,0 +1,16 @@
+
+
+@router.get("/{id}/{{ plural }}", response_model={{ plural_name }}Public)
+def read_{{ parent_snake }}_{{ plural }}(
+    session: SessionDep,
+    current_user: CurrentUser,
+    id: uuid.UUID,
+    skip: int = 0,
+    limit: int = 100,
+) -> Any:
+    rows, count = {{ name }}Service(session).list_for_{{ parent_snake }}(
+        id, current_user, skip=skip, limit=limit
+    )
+    return {{ plural_name }}Public(
+        data=[{{ convert }}(row) for row in rows], count=count
+    )

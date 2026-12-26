@@ -1,0 +1,63 @@
+import uuid
+from typing import Any
+
+from fastapi import APIRouter
+
+from app.api.deps import CurrentUser, SessionDep
+from app.resources.{{ me }}.schemas import (
+{% for s in schema_names %}
+    {{ s }},
+{% endfor %}
+)
+from app.resources.{{ me }}.service import {{ name }}Service
+{% if converts %}
+from app.resources.{{ me }}.service import to_public as {{ me }}_to_public
+{% endif %}
+from app.schemas import Message
+
+router = APIRouter(prefix="/{{ plural }}", tags=["{{ plural }}"])
+
+
+@router.get("/", response_model={{ plural_name }}Public)
+def read_{{ plural }}(
+    session: SessionDep, current_user: CurrentUser, skip: int = 0, limit: int = 100
+) -> Any:
+    rows, count = {{ name }}Service(session).list_{{ plural }}(current_user, skip=skip, limit=limit)
+    return {{ plural_name }}Public(data=[{{ convert }}(row) for row in rows], count=count)
+
+
+@router.get("/{id}", response_model={{ detail }})
+def read_{{ me }}(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> Any:
+    return {{ name }}Service(session).get(id, current_user)
+
+
+@router.post("/", response_model={{ name }}Public)
+def create_{{ me }}(
+    *, session: SessionDep, current_user: CurrentUser, {{ me }}_in: {{ name }}Create
+) -> Any:
+    row = {{ name }}Service(session).create({{ me }}_in, current_user)
+    return {{ convert + "(row)" if converts else "row" }}
+
+
+@router.put("/{id}", response_model={{ name }}Public)
+def update_{{ me }}(
+    *, session: SessionDep, current_user: CurrentUser, id: uuid.UUID, {{ me }}_in: {{ name }}Update
+) -> Any:
+    row = {{ name }}Service(session).update(id, {{ me }}_in, current_user)
+    return {{ convert + "(row)" if converts else "row" }}
+
+{% for m in many_to_many %}
+
+@router.put("/{id}/{{ m.plural }}", response_model={{ name }}Public)
+def replace_{{ me }}_{{ m.plural }}(
+    *, session: SessionDep, current_user: CurrentUser, id: uuid.UUID, body: {{ name }}{{ m.name }}Ids
+) -> Any:
+    row = {{ name }}Service(session).replace_{{ m.plural }}(id, body.{{ m.snake }}_ids, current_user)
+    return {{ convert }}(row)
+{% endfor %}
+
+
+@router.delete("/{id}")
+def delete_{{ me }}(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> Message:
+    {{ name }}Service(session).delete(id, current_user)
+    return Message(message="{{ name }} deleted successfully")

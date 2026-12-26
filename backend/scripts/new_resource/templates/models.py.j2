@@ -1,0 +1,79 @@
+import uuid
+from datetime import datetime
+{% if related %}
+from importlib import import_module
+{% endif %}
+{% for line in field_imports %}
+{{ line }}
+{% endfor %}
+
+from sqlmodel import Field, {{ "Relationship, " if owner or related }}SQLModel
+
+{% for name in runtime_parents %}
+from app.resources.{{ name | snake }}.models import {{ name }}
+{% endfor %}
+from app.resources.user.models import {{ "User, " if owner }}get_datetime_utc
+{% if typed_related %}
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+{% for name in typed_related %}
+    from app.resources.{{ name | snake }}.models import {{ name }}
+{% endfor %}
+{% endif %}
+
+
+{% for other in many_to_many %}
+class {{ name }}{{ other }}(SQLModel, table=True):
+    __tablename__ = "{{ me }}_{{ other | snake }}"
+    {{ me }}_id: uuid.UUID = Field(
+        foreign_key="{{ me }}.id", ondelete="CASCADE", primary_key=True
+    )
+    {{ other | snake }}_id: uuid.UUID = Field(
+        foreign_key="{{ other | snake }}.id", ondelete="CASCADE", primary_key=True, index=True
+    )
+
+
+{% endfor %}
+class {{ name }}(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+{% for line in field_lines %}
+{{ line }}
+{% endfor %}
+    created_at: datetime | None = Field(default_factory=get_datetime_utc)
+{% if owner %}
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True
+    )
+{% endif %}
+{% for p in parents %}
+    {{ p.snake }}_id: uuid.UUID{{ " | None" if p.nullable }} = Field(
+        foreign_key="{{ p.snake }}.id"{{ ", nullable=True" if p.nullable }}, ondelete="{{ p.on_delete }}", index=True
+    )
+{% endfor %}
+{% if owner %}
+    owner: User | None = Relationship(back_populates="{{ plural }}")
+{% endif %}
+{% for p in parents %}
+    {{ p.snake }}: "{{ p.name }}{{ " | None" if p.nullable }}" = Relationship(
+        back_populates="{{ plural }}", {{ lazy }}
+    )
+{% endfor %}
+{% for other in many_to_many %}
+    {{ other | snake | plural }}: list["{{ other }}"] = Relationship(
+        back_populates="{{ plural }}", link_model={{ name }}{{ other }}, {{ lazy }}
+    )
+{% endfor %}
+{% for other in many_to_many %}
+
+    @property
+    def {{ other | snake }}_ids(self) -> list[uuid.UUID]:
+        return [item.id for item in self.{{ other | snake | plural }}]
+{% endfor %}
+{% if related %}
+
+{% for other in related %}
+import_module("app.resources.{{ other | snake }}.models")
+{% endfor %}
+{% endif %}

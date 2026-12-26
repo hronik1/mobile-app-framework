@@ -1,0 +1,11 @@
+from sqlmodel import col
+
+from app.db.owned_repository import OwnedRepository
+from app.resources.{{ me }}.models import {{ name }}
+from app.resources.{{ me }}.schemas import {{ name }}Create, {{ name }}Update
+
+
+class {{ name }}Repository(OwnedRepository[{{ name }}, {{ name }}Create, {{ name }}Update]):
+    model = {{ name }}
+    not_found_detail = "{{ name }} not found"
+    newest_first = col({{ name }}.created_at).desc()

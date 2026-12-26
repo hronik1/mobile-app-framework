@@ -1,8 +1,7 @@
 import ast
 from pathlib import Path
 
-from scripts.new_resource.render import LAZY, link_class
-from scripts.new_resource.routes import parent_child_route
+from scripts.new_resource.render import LAZY, link_class, parent_child_route
 from scripts.new_resource.spec import ResourceSpec, plural, resource_dir, snake
 
 
