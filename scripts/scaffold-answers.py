@@ -118,6 +118,7 @@ def apply_branding(data: dict[str, object]) -> None:
     for flow in sorted((ROOT / "mobile/.maestro").glob("*.yaml")):
         substitute(str(flow.relative_to(ROOT)), r"^appId: \S+$", f"appId: {bundle}")
     substitute("mobile/scripts/maestro-flows.ts", r'^export const APP_ID = "[^"]*"$', f'export const APP_ID = "{bundle}"')
+    substitute("mobile/tests/unit/maestro-flows.test.ts", r'(appId = )"[^"]*"', rf'\g<1>"{bundle}"')
     substitute(
         "mobile/tests/unit/maestro-flows.test.ts",
         r"appId must be [^,]+, got",
