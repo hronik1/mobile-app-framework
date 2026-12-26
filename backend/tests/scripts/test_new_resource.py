@@ -73,6 +73,10 @@ def test_generates_resource_files(repo: Path) -> None:
     init = (repo / "backend" / "app" / "resources" / "__init__.py").read_text()
     assert "shelf_models" in init.split("__all__")[1]
     assert (repo / "backend" / "tests" / "resources" / "shelf").is_dir()
+    assert (folder / "__init__.py").read_bytes() == b""
+    assert (
+        repo / "backend" / "tests" / "resources" / "shelf" / "__init__.py"
+    ).read_bytes() == b""
 
 
 def test_relationships_edit_parent_and_target(repo: Path) -> None:

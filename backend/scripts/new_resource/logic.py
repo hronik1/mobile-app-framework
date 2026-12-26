@@ -102,9 +102,9 @@ def render_service(spec: ResourceSpec) -> str:
         lines.append("        return row")
     lines.append("")
     for p in spec.parents:
-        pn = snake(p.name)
+        parent_name = snake(p.name)
         lines.append(
-            f"    def _own_{pn}(self, id: uuid.UUID | None, user: User) -> None:"
+            f"    def _own_{parent_name}(self, id: uuid.UUID | None, user: User) -> None:"
         )
         lines.append("        if id is None:")
         lines.append("            return")
@@ -189,9 +189,11 @@ def render_service(spec: ResourceSpec) -> str:
     )
     lines.append("        row = self.repo.get_owned(id, user)")
     for p in spec.parents:
-        pn = snake(p.name)
-        lines.append(f'        if "{pn}_id" in data.model_fields_set:')
-        lines.append(f"            self._own_{pn}(data.{pn}_id, user)")
+        parent_name = snake(p.name)
+        lines.append(f'        if "{parent_name}_id" in data.model_fields_set:')
+        lines.append(
+            f"            self._own_{parent_name}(data.{parent_name}_id, user)"
+        )
     for o in spec.many_to_many:
         on = snake(o)
         lines.append(f"        {on}_ids = data.{on}_ids")
@@ -240,15 +242,15 @@ def render_service(spec: ResourceSpec) -> str:
     if spec.parents:
         lines.append("")
         for p in spec.parents:
-            pn = snake(p.name)
-            lines.append(f"    def list_for_{pn}(")
+            parent_name = snake(p.name)
+            lines.append(f"    def list_for_{parent_name}(")
             lines.append(
-                f"        self, {pn}_id: uuid.UUID, user: User, *, skip: int = 0, limit: int = 100"
+                f"        self, {parent_name}_id: uuid.UUID, user: User, *, skip: int = 0, limit: int = 100"
             )
             lines.append(f"    ) -> tuple[list[{name}], int]:")
             lines.append("        try:")
             lines.append(
-                f"            {p.name}Repository(self.session).get_owned({pn}_id, user)"
+                f"            {p.name}Repository(self.session).get_owned({parent_name}_id, user)"
             )
             lines.append("        except HTTPException as exc:")
             lines.append("            if exc.status_code == 403:")
@@ -257,12 +259,12 @@ def render_service(spec: ResourceSpec) -> str:
             )
             lines.append("            raise")
             lines.append(
-                f"        statement = select({name}).where(col({name}.{pn}_id) == {pn}_id)"
+                f"        statement = select({name}).where(col({name}.{parent_name}_id) == {parent_name}_id)"
             )
             if loads:
                 lines.append("        statement = statement.options(*self._load())")
             lines.append(
-                f"        count_statement = select(func.count()).select_from({name}).where(col({name}.{pn}_id) == {pn}_id)"
+                f"        count_statement = select(func.count()).select_from({name}).where(col({name}.{parent_name}_id) == {parent_name}_id)"
             )
             lines.append("        if not user.is_superuser:")
             lines.append(

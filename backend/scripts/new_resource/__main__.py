@@ -32,7 +32,9 @@ def repo_root() -> Path:
 
 def write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content if content.endswith("\n") else content + "\n")
+    if content and not content.endswith("\n"):
+        content += "\n"
+    path.write_text(content)
 
 
 def generate(spec: ResourceSpec, root: Path) -> list[Path]:
