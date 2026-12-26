@@ -331,3 +331,11 @@ def parent_payload(models_source: str, name: str) -> str:
                 continue
             values.append(f'"{field}": {kind}')
     return "{" + ", ".join(values) + "}"
+
+
+def snippet(macro: str, **context: Any) -> str:
+    module = ENV.get_template("edit_snippets.py.j2").module
+    render_macro = getattr(module, macro)
+    if macro.endswith("backref") and macro != "owner_backref":
+        context = {**context, "lazy": LAZY}
+    return str(render_macro(**context))

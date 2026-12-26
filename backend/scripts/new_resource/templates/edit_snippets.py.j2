@@ -1,0 +1,69 @@
+{%- macro parent_backref(plural, name, parent_snake, lazy) %}
+    {{ plural }}: list["{{ name }}"] = Relationship(back_populates="{{ parent_snake }}", passive_deletes=True, {{ lazy }})
+{%- endmacro -%}
+
+{%- macro many_to_many_backref(plural, name, other_plural, link, lazy) %}
+    {{ plural }}: list["{{ name }}"] = Relationship(back_populates="{{ other_plural }}", link_model={{ link }}, {{ lazy }})
+{%- endmacro -%}
+
+{%- macro owner_backref(plural, name) %}
+    {{ plural }}: list["{{ name }}"] = Relationship(back_populates="owner", cascade_delete=True, passive_deletes=True)
+{%- endmacro -%}
+
+{%- macro relationship_import() %}
+from sqlmodel import Relationship
+{%- endmacro -%}
+
+{%- macro type_checking_import() %}
+from typing import TYPE_CHECKING
+{%- endmacro -%}
+
+{%- macro type_checking_block() %}
+if TYPE_CHECKING:
+    pass
+{%- endmacro -%}
+
+{%- macro models_import(module, name) %}
+    from app.resources.{{ module }}.models import {{ name }}
+{%- endmacro -%}
+
+{%- macro runtime_models_import(module, name) %}
+from app.resources.{{ module }}.models import {{ name }}
+{%- endmacro -%}
+
+{%- macro import_module_import() %}
+from importlib import import_module
+{%- endmacro -%}
+
+{%- macro import_module_hook(module) %}
+import_module("app.resources.{{ module }}.models")
+{%- endmacro -%}
+
+{%- macro uuid_import() %}
+import uuid
+{%- endmacro -%}
+
+{%- macro parent_route_imports(module, name, plural_name, converts) %}
+from app.resources.{{ module }}.schemas import {{ name }}Public, {{ plural_name }}Public
+from app.resources.{{ module }}.service import {{ name }}Service{% if converts %}, to_public as {{ module }}_to_public{% endif %}
+{%- endmacro -%}
+
+{%- macro models_registration(module) %}
+from app.resources.{{ module }} import models as {{ module }}_models
+{%- endmacro -%}
+
+{%- macro events_registration(module) %}
+from app.resources.{{ module }} import events as {{ module }}_events
+{%- endmacro -%}
+
+{%- macro routes_registration(module, plural) %}
+from app.resources.{{ module }} import routes as {{ plural }}
+{%- endmacro -%}
+
+{%- macro include_router(plural) %}
+api_router.include_router({{ plural }}.router)
+{%- endmacro -%}
+
+{%- macro all_exports(names) %}
+__all__ = [{% for n in names %}"{{ n }}"{{ ", " if not loop.last }}{% endfor %}]
+{%- endmacro -%}
