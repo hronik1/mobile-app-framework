@@ -43,7 +43,7 @@ def test_field_syntax() -> None:
 def test_names() -> None:
     assert snake("Shelf") == "shelf"
     assert snake("ReadingList") == "reading_list"
-    assert plural("shelf") == "shelfs"
+    assert plural("shelf") == "shelves"
     assert plural("category") == "categories"
 
 
@@ -69,7 +69,7 @@ def test_generates_resource_files(repo: Path) -> None:
     assert 'foreign_key="user.id"' in models
     assert "index=True" in models
     main_py = (repo / "backend" / "app" / "api" / "main.py").read_text()
-    assert "include_router(shelfs.router)" in main_py
+    assert "include_router(shelves.router)" in main_py
     init = (repo / "backend" / "app" / "resources" / "__init__.py").read_text()
     assert "shelf_models" in init.split("__all__")[1]
     assert (repo / "backend" / "tests" / "resources" / "shelf").is_dir()
