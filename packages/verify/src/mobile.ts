@@ -79,12 +79,14 @@ export function maestroArgs(flow: string, env: Record<string, string>, passthrou
 	return ["maestro", "test", ...Object.entries(env).flatMap(([key, value]) => ["-e", key + "=" + value]), flow, ...passthrough];
 }
 
-export async function exposeApiPort(probe: DeviceProbe, port: string, log: string): Promise<() => void> {
-	const stops: (() => void)[] = [];
+export async function exposeApiPort(probe: DeviceProbe, port: string, log: string): Promise<() => Promise<void>> {
+	const stops: (() => Promise<void>)[] = [];
 	if (probe.androidBooted) {
 		const reversed = await run(["adb", "reverse", "tcp:" + DEVICE_API_PORT, "tcp:" + port], { log });
 		if (reversed.code !== 0) throw new SetupError("adb reverse to the backend port failed, see " + log);
-		stops.push(() => void run(["adb", "reverse", "--remove", "tcp:" + DEVICE_API_PORT]));
+		stops.push(async () => {
+			await run(["adb", "reverse", "--remove", "tcp:" + DEVICE_API_PORT]);
+		});
 	}
 	if (probe.iosBooted && port !== String(DEVICE_API_PORT)) {
 		const proxy = Bun.spawn(["python3", "-c", PORT_PROXY, String(DEVICE_API_PORT), port], {
@@ -97,24 +99,29 @@ export async function exposeApiPort(probe: DeviceProbe, port: string, log: strin
 		const ready = new TextDecoder().decode(first.value ?? new Uint8Array());
 		if (!ready.startsWith("ready")) {
 			proxy.kill();
+			await proxy.exited;
 			throw new SetupError("could not forward 127.0.0.1:" + DEVICE_API_PORT + " to the backend port " + port);
 		}
-		stops.push(() => proxy.kill());
+		stops.push(async () => {
+			proxy.kill();
+			await proxy.exited;
+		});
 	}
-	return () => {
-		for (const stop of stops) stop();
+	return async () => {
+		for (const stop of stops) await stop();
 	};
 }
 
 async function startBackend(ctx: LayerContext, probe: DeviceProbe): Promise<MobileBackend> {
 	const stack = new Stack(ctx.root, "mobile", ctx.log);
-	let stopForward: () => void = () => {};
+	let stopForward: () => Promise<void> = async () => {};
 	try {
+		stack.env.MIN_SUPPORTED_APP_VERSION = SUPPORTED_MIN_VERSION;
 		await stack.up(["db", "backend", "mailpit"]);
 		const port = (await stack.must(["port", "backend", "8000"], "find the API port")).out.trim();
 		stopForward = await exposeApiPort(probe, port.split(":").pop() ?? port, ctx.log);
 	} catch (error) {
-		stopForward();
+		await stopForward();
 		await stack.down();
 		throw error;
 	}
@@ -125,12 +132,12 @@ async function startBackend(ctx: LayerContext, probe: DeviceProbe): Promise<Mobi
 			if (stack.env.MIN_SUPPORTED_APP_VERSION === version) return;
 			stack.env.MIN_SUPPORTED_APP_VERSION = version;
 			await stack.must(["up", "-d", "--wait", "--no-deps", "backend"], "restart the backend with MIN_SUPPORTED_APP_VERSION " + version);
-			stopForward();
+			await stopForward();
 			const next = (await stack.must(["port", "backend", "8000"], "find the API port")).out.trim();
 			stopForward = await exposeApiPort(probe, next.split(":").pop() ?? next, ctx.log);
 		},
 		close: async () => {
-			stopForward();
+			await stopForward();
 			await stack.down();
 		},
 	};

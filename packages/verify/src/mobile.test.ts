@@ -1,9 +1,14 @@
-import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type { LayerContext } from "./layers";
 import {
 	type CommandRunner,
 	type DeviceProbe,
+	exposeApiPort,
+	hostDeps,
 	type MobileBackend,
 	type MobileDeps,
 	maestroArgs,
@@ -238,5 +243,134 @@ describe("probeDevices", () => {
 			androidBooted: true,
 		});
 		expect(simulatorReady(probe)).toBe(false);
+	});
+});
+
+const androidOnly: DeviceProbe = { maestro: true, iosBooted: false, androidBooted: true };
+const iosOnly: DeviceProbe = { maestro: true, iosBooted: true, androidBooted: false };
+const noDevice: DeviceProbe = { maestro: true, iosBooted: false, androidBooted: false };
+
+const FAKE_DOCKER = `#!/bin/sh
+if [ "$1" = version ]; then echo 27.0.0; exit 0; fi
+printf '%s\\t%s\\n' "\${MIN_SUPPORTED_APP_VERSION-unset}" "$*" >> "$FAKE_LOG"
+case " $* " in *" port backend 8000 "*) echo "127.0.0.1:18001" ;; esac
+exit 0
+`;
+
+const FAKE_ADB = `#!/bin/sh
+printf 'start %s\\n' "$*" >> "$FAKE_LOG"
+if [ "$2" = --remove ]; then
+	sleep 0.3
+	printf 'end %s\\n' "$*" >> "$FAKE_LOG"
+fi
+exit 0
+`;
+
+let saved: { path: string | undefined; minVersion: string | undefined } | undefined;
+let scratch: string | undefined;
+
+function fakeTools(): string {
+	saved = { path: process.env.PATH, minVersion: process.env.MIN_SUPPORTED_APP_VERSION };
+	scratch = mkdtempSync(join(tmpdir(), "verify-mobile-"));
+	const bin = join(scratch, "bin");
+	mkdirSync(bin);
+	for (const [name, body] of [
+		["docker", FAKE_DOCKER],
+		["adb", FAKE_ADB],
+	] as const) {
+		writeFileSync(join(bin, name), body);
+		chmodSync(join(bin, name), 0o755);
+	}
+	writeFileSync(join(scratch, "log"), "");
+	process.env.FAKE_LOG = join(scratch, "log");
+	process.env.PATH = bin + ":" + (saved.path ?? "");
+	return join(scratch, "log");
+}
+
+function logLines(log: string): string[] {
+	return readFileSync(log, "utf8")
+		.split("\n")
+		.filter((line) => line !== "");
+}
+
+function canBind(port: number): Promise<boolean> {
+	return new Promise((done) => {
+		const server = createServer();
+		server.once("error", () => done(false));
+		server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+	});
+}
+
+afterEach(() => {
+	if (saved) {
+		process.env.PATH = saved.path;
+		if (saved.minVersion === undefined) delete process.env.MIN_SUPPORTED_APP_VERSION;
+		else process.env.MIN_SUPPORTED_APP_VERSION = saved.minVersion;
+		delete process.env.FAKE_LOG;
+		saved = undefined;
+	}
+	if (scratch) rmSync(scratch, { recursive: true, force: true });
+	scratch = undefined;
+});
+
+describe("exposeApiPort teardown", () => {
+	test("the Android stop resolves only after adb reverse --remove finishes", async () => {
+		const log = fakeTools();
+		const stop = await exposeApiPort(androidOnly, "18001", "/dev/null");
+		const stopped = stop();
+		expect(stopped).toBeInstanceOf(Promise);
+		await stopped;
+		expect(logLines(log)).toEqual(["start reverse tcp:8000 tcp:18001", "start reverse --remove tcp:8000", "end reverse --remove tcp:8000"]);
+	});
+
+	test("the iOS stop resolves only after the port proxy has exited", async () => {
+		const upstream = createServer((socket) => socket.end());
+		await new Promise<void>((done) => upstream.listen(0, "127.0.0.1", () => done()));
+		const address = upstream.address();
+		const port = typeof address === "object" && address !== null ? address.port : 0;
+		try {
+			const stop = await exposeApiPort(iosOnly, String(port), "/dev/null");
+			expect(await canBind(8000)).toBe(false);
+			const stopped = stop();
+			expect(stopped).toBeInstanceOf(Promise);
+			await stopped;
+			expect(await canBind(8000)).toBe(true);
+			await stop();
+			expect(await canBind(8000)).toBe(true);
+		} finally {
+			upstream.close();
+		}
+	});
+});
+
+describe("startBackend", () => {
+	test("pins MIN_SUPPORTED_APP_VERSION before compose up even when the host sets it", async () => {
+		const log = fakeTools();
+		process.env.MIN_SUPPORTED_APP_VERSION = "9.9.9";
+		const backend = await hostDeps.startBackend(ctx, noDevice);
+		try {
+			const ups = logLines(log).filter((line) => line.includes(" up -d --wait"));
+			expect(ups.length).toBeGreaterThan(0);
+			for (const line of ups) expect(line.split("\t")[0]).toBe("1.0.0");
+		} finally {
+			await backend.close();
+		}
+	});
+
+	test("setMinVersion finishes removing the old Android reverse before adding the new one", async () => {
+		const log = fakeTools();
+		const backend = await hostDeps.startBackend(ctx, androidOnly);
+		try {
+			await backend.setMinVersion("99.0.0");
+			expect(logLines(log).filter((line) => line.includes("reverse"))).toEqual([
+				"start reverse tcp:8000 tcp:18001",
+				"start reverse --remove tcp:8000",
+				"end reverse --remove tcp:8000",
+				"start reverse tcp:8000 tcp:18001",
+			]);
+		} finally {
+			await backend.close();
+		}
+		expect(logLines(log).filter((line) => line.startsWith("end reverse"))).toHaveLength(2);
 	});
 });

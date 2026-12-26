@@ -191,7 +191,7 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 			try {
 				flow = await maestroFlow(ctx, stack, `e2e item ${Date.now()}`);
 			} finally {
-				stopForward();
+				await stopForward();
 			}
 		} else {
 			flow = await playwrightFlow(ctx, api, stack, resultPath);
