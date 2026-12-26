@@ -30,7 +30,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
+        - 'astral-sh/setup-uv@v10.3.2'
         - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/zizmor.yml':
         - 'actions/checkout@v7.0.1'
