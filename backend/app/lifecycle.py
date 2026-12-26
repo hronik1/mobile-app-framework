@@ -27,6 +27,9 @@ def drain_on_sigterm(state: Readiness) -> Callable[[], None]:
         state.mark_draining()
         if callable(previous):
             previous(signum, frame)
+        elif previous == signal.SIG_DFL:
+            signal.signal(signum, signal.SIG_DFL)
+            signal.raise_signal(signum)
 
     signal.signal(signal.SIGTERM, handle)
 

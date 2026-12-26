@@ -15,9 +15,13 @@ print(pool.size(), pool._max_overflow)
 
 
 def configured_pool(env: dict[str, str]) -> tuple[int, int]:
+    child_env = {**os.environ, **env}
+    for name in ("DB_POOL_SIZE", "DB_MAX_OVERFLOW"):
+        if name not in env:
+            child_env.pop(name, None)
     result = subprocess.run(
         [sys.executable, "-c", POOL_REPORT],
-        env={**os.environ, **env},
+        env=child_env,
         capture_output=True,
         text=True,
         check=True,
@@ -27,7 +31,7 @@ def configured_pool(env: dict[str, str]) -> tuple[int, int]:
 
 
 def test_default_pool_matches_sqlalchemy_defaults() -> None:
-    assert configured_pool({"DB_POOL_SIZE": "5", "DB_MAX_OVERFLOW": "10"}) == (5, 10)
+    assert configured_pool({}) == (5, 10)
 
 
 def test_pool_settings_come_from_the_environment() -> None:

@@ -1,5 +1,8 @@
 import signal
+import subprocess
+import sys
 from collections.abc import Generator
+from pathlib import Path
 from types import FrameType
 
 import pytest
@@ -113,6 +116,44 @@ def test_sigterm_marks_draining_and_chains_to_the_server_handler() -> None:
         assert signal.getsignal(signal.SIGTERM) is server_handler
     finally:
         signal.signal(signal.SIGTERM, original)
+
+
+SIG_DFL_CHILD = """
+import os
+import signal
+import sys
+from pathlib import Path
+
+from app.lifecycle import Readiness, drain_on_sigterm
+
+marker = Path(sys.argv[1])
+state = Readiness()
+mark = state.mark_draining
+
+def record() -> None:
+    mark()
+    marker.write_text("draining" if state.is_draining() else "not-draining")
+
+state.mark_draining = record
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+drain_on_sigterm(state)
+os.kill(os.getpid(), signal.SIGTERM)
+print("survived")
+"""
+
+
+def test_sigterm_with_the_default_disposition_drains_then_exits(tmp_path: Path) -> None:
+    marker = tmp_path / "draining"
+    result = subprocess.run(
+        [sys.executable, "-c", SIG_DFL_CHILD, str(marker)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == -signal.SIGTERM
+    assert "survived" not in result.stdout
+    assert marker.read_text() == "draining"
 
 
 def test_lifespan_shutdown_marks_draining_and_startup_resets_it() -> None:
