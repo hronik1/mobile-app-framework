@@ -1,0 +1,48 @@
+import { describe, expect, test } from "bun:test";
+import { outboxQuery, parseAppResult, serverSpanSeen, temporalSmokeEnabled } from "./e2e";
+
+const ITEM = "666bd75a-844b-4a74-955c-0be132b9b510";
+const TRACE = "266d89c5c13892308387d652f18c5fc7";
+
+function exportLine(traceId: string, kind: number, service: string): string {
+	const span = { traceId, spanId: "a", kind };
+	return `${JSON.stringify({
+		resourceSpans: [
+			{ resource: { attributes: [{ key: "service.name", value: { stringValue: service } }] }, scopeSpans: [{ spans: [span] }] },
+		],
+	})}\n`;
+}
+
+describe("./verify e2e", () => {
+	test("runs the Temporal smoke with workflows or --real", () => {
+		expect(temporalSmokeEnabled({ async: "outbox+workflows" }, false)).toBe(true);
+		expect(temporalSmokeEnabled({ async: "outbox" }, true)).toBe(true);
+		expect(temporalSmokeEnabled({ async: "outbox" }, false)).toBe(false);
+		expect(temporalSmokeEnabled({ async: "none" }, false)).toBe(false);
+	});
+
+	test("accepts the app flow result and rejects missing fields", () => {
+		const good = JSON.stringify({ title: "e2e item", itemId: ITEM, traceId: TRACE });
+		expect(parseAppResult(good, "playwright")).toEqual({ title: "e2e item", itemId: ITEM, traceId: TRACE, driver: "playwright" });
+		expect(parseAppResult(JSON.stringify({ title: "e2e item", itemId: ITEM, traceId: "00-bad" }), "playwright")).toBe(
+			"the app flow result has no traceparent trace id",
+		);
+		expect(parseAppResult(JSON.stringify({ title: "e2e item", itemId: "x", traceId: TRACE }), "maestro")).toBe(
+			"the app flow result has no item id",
+		);
+		expect(parseAppResult("", "playwright")).toBe("the app flow wrote no readable result");
+	});
+
+	test("finds the backend HTTP server span of the app trace only", () => {
+		const spans = exportLine(TRACE, 3, "backend") + exportLine(TRACE, 2, "backend");
+		expect(serverSpanSeen(spans, TRACE)).toBe(true);
+		expect(serverSpanSeen(exportLine(TRACE, 3, "backend"), TRACE)).toBe(false);
+		expect(serverSpanSeen(spans, "0".repeat(32))).toBe(false);
+		expect(serverSpanSeen("", TRACE)).toBe(false);
+	});
+
+	test("builds the outbox query only for a uuid item id", () => {
+		expect(outboxQuery(ITEM)).toContain(`payload->>'item_id' = '${ITEM}'`);
+		expect(() => outboxQuery("' OR true --")).toThrow();
+	});
+});

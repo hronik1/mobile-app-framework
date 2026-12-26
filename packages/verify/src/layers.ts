@@ -3,6 +3,7 @@ import { asyncLayer } from "./async";
 import { backend } from "./backend";
 import type { Features } from "./config";
 import { design } from "./design";
+import { e2e } from "./e2e";
 import { llm } from "./llm";
 import { llmEval } from "./llm-eval";
 import { migrations } from "./migrations";
@@ -43,7 +44,7 @@ export const LAYERS = {
 	web: { status: "built", gate: webOn, minMemoryMb: BROWSER_MEMORY_MB, run: web },
 	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
 	mobile: { status: "built", minMemoryMb: 4096, run: mobile },
-	e2e: { status: "planned", pr: 15 },
+	e2e: { status: "built", minMemoryMb: 4096, run: e2e },
 	scaffold: { status: "planned", pr: 16 },
 	deploy: { status: "planned", pr: 19 },
 	cloud: { status: "planned", pr: 20 },

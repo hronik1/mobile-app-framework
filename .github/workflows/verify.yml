@@ -56,7 +56,9 @@ jobs:
         working-directory: mobile
       - run: bunx playwright install --with-deps chromium
         working-directory: mobile
+      - run: bun mobile/scripts/maestro-flows.ts
       - run: bun ops/verify/mobile-web.ts
+      - run: ./verify e2e --json
       - name: Upload verify-out
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
