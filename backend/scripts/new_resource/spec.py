@@ -53,6 +53,10 @@ def snake(name: str) -> str:
 
 
 def plural(word: str) -> str:
+    if word.endswith("f"):
+        return word[:-1] + "ves"
+    if word.endswith("fe"):
+        return word[:-2] + "ves"
     if re.search(r"(s|x|z|ch|sh)$", word):
         return word + "es"
     if re.search(r"[^aeiou]y$", word):
