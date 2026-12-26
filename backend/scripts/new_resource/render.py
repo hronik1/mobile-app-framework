@@ -44,6 +44,8 @@ def column_args(f: FieldSpec, *, for_table: bool) -> str:
         args.append("default=None")
     if f.type == "str":
         args.append("max_length=255")
+        if for_table:
+            args.append("sa_type=Text")
         if not f.nullable and not (f.has_default and f.default == ""):
             args.append("min_length=1")
     if f.type == "text" and for_table:
@@ -80,7 +82,7 @@ def imports_for_fields(spec: ResourceSpec, *, table: bool) -> list[str]:
     if "json" in types:
         lines.append("from typing import Any")
     sa = []
-    if table and "text" in types:
+    if table and types & {"text", "str"}:
         sa.append("Text")
     if sa:
         lines.append(f"from sqlalchemy import {', '.join(sa)}")
