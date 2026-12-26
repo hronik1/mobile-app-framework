@@ -144,19 +144,19 @@ def parent_child_route(parent: str, spec: ResourceSpec) -> str:
         if spec.many_to_many or spec.nests
         else f"{spec.name}Public.model_validate"
     )
-    pn = snake(parent)
+    parent_name = snake(parent)
     plural_name = plural(spec.name)
     return f"""
 
 @router.get("/{{id}}/{plural(me)}", response_model={plural_name}Public)
-def read_{pn}_{plural(me)}(
+def read_{parent_name}_{plural(me)}(
     session: SessionDep,
     current_user: CurrentUser,
     id: uuid.UUID,
     skip: int = 0,
     limit: int = 100,
 ) -> Any:
-    rows, count = {spec.name}Service(session).list_for_{pn}(
+    rows, count = {spec.name}Service(session).list_for_{parent_name}(
         id, current_user, skip=skip, limit=limit
     )
     return {plural_name}Public(

@@ -64,9 +64,9 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
         ") -> dict[str, object]:",
     ]
     for p in required_parents:
-        pn = snake(p.name)
+        parent_name = snake(p.name)
         lines.append(
-            f'    extra.setdefault("{pn}_id", _create(client, headers, "/{plural(pn)}/", {parent_fields[p.name]})["id"])'
+            f'    extra.setdefault("{parent_name}_id", _create(client, headers, "/{plural(parent_name)}/", {parent_fields[p.name]})["id"])'
         )
     if not required_parents:
         lines.append("    del client, headers")
@@ -137,28 +137,28 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
         "",
     ]
     for p in spec.parents:
-        pn = snake(p.name)
+        parent_name = snake(p.name)
         lines += [
             "",
-            f"def test_{me}_rejects_another_users_{pn}(",
+            f"def test_{me}_rejects_another_users_{parent_name}(",
             "    client: TestClient,",
             "    normal_user_token_headers: dict[str, str],",
             "    superuser_token_headers: dict[str, str],",
             ") -> None:",
-            f'    foreign = _create(client, superuser_token_headers, "/{plural(pn)}/", {parent_fields[p.name]})',
-            f'    data = _owned_payload(client, normal_user_token_headers, {pn}_id=foreign["id"])',
+            f'    foreign = _create(client, superuser_token_headers, "/{plural(parent_name)}/", {parent_fields[p.name]})',
+            f'    data = _owned_payload(client, normal_user_token_headers, {parent_name}_id=foreign["id"])',
             f'    response = client.post(f"{{API}}/{base}/", headers=normal_user_token_headers, json=data)',
             "    assert response.status_code == 404",
-            f"    nested = client.get(f\"{{API}}/{plural(pn)}/{{foreign['id']}}/{base}\", headers=normal_user_token_headers)",
+            f"    nested = client.get(f\"{{API}}/{plural(parent_name)}/{{foreign['id']}}/{base}\", headers=normal_user_token_headers)",
             "    assert nested.status_code == 404",
             "",
             "",
-            f"def test_{me}_{pn}_delete_{p.on_delete.replace('-', '_')}(",
+            f"def test_{me}_{parent_name}_delete_{p.on_delete.replace('-', '_')}(",
             "    client: TestClient, normal_user_token_headers: dict[str, str], db: Session",
             ") -> None:",
             "    data = _owned_payload(client, normal_user_token_headers)",
             f'    created = _create(client, normal_user_token_headers, "/{base}/", data)',
-            f"    deleted = client.delete(f\"{{API}}/{plural(pn)}/{{data['{pn}_id']}}\", headers=normal_user_token_headers)",
+            f"    deleted = client.delete(f\"{{API}}/{plural(parent_name)}/{{data['{parent_name}_id']}}\", headers=normal_user_token_headers)",
             "    assert deleted.status_code == 200, deleted.text",
             "    db.expire_all()",
             f"    read = client.get(f\"{{API}}/{base}/{{created['id']}}\", headers=normal_user_token_headers)",
@@ -167,18 +167,18 @@ def render_tests(spec: ResourceSpec, parent_fields: dict[str, str]) -> str:
             lines.append("    assert read.status_code == 404")
         elif p.on_delete == "set-null":
             lines.append("    assert read.status_code == 200, read.text")
-            lines.append(f'    assert read.json()["{pn}_id"] is None')
+            lines.append(f'    assert read.json()["{parent_name}_id"] is None')
         else:
             lines.append("    assert read.status_code == 200, read.text")
         lines += [
             "",
             "",
-            f"def test_list_{pn}_{base}(",
+            f"def test_list_{parent_name}_{base}(",
             "    client: TestClient, normal_user_token_headers: dict[str, str]",
             ") -> None:",
             "    data = _owned_payload(client, normal_user_token_headers)",
             f'    created = _create(client, normal_user_token_headers, "/{base}/", data)',
-            f"    listed = client.get(f\"{{API}}/{plural(pn)}/{{data['{pn}_id']}}/{base}\", headers=normal_user_token_headers)",
+            f"    listed = client.get(f\"{{API}}/{plural(parent_name)}/{{data['{parent_name}_id']}}/{base}\", headers=normal_user_token_headers)",
             "    assert listed.status_code == 200, listed.text",
             '    assert [row["id"] for row in listed.json()["data"]] == [created["id"]]',
             "",
