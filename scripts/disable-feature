@@ -1,1 +1,8 @@
-enable-feature
+#!/usr/bin/env python3
+import runpy
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.argv[0] = str(HERE / "disable-feature")
+runpy.run_path(str(HERE / "enable-feature"), run_name="__main__")
