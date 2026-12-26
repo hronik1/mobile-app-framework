@@ -102,7 +102,7 @@ def apply_branding(data: dict[str, object]) -> None:
     substitute("mobile/scripts/maestro-flows.ts", r'^export const APP_ID = "[^"]*"$', f'export const APP_ID = "{bundle}"')
     substitute(
         "mobile/tests/unit/maestro-flows.test.ts",
-        r"appId must [^,]+, got",
+        r"appId must be [^,]+, got",
         f"appId must {bundle}, got",
     )
 

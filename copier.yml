@@ -16,7 +16,7 @@ _exclude:
   - "**/.mypy_cache"
   - frontend/dist
   - verify-out
-  - .env
+  - /.env
   - docs/rfcs
   - docs/rfcs/**
   - ops/verify/contracts/mobile-*
