@@ -5,5 +5,12 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["app", "src", "tests", "e2e", "playwright.config.ts"]
+  "include": [
+    "app",
+    "src",
+    "tests",
+    "e2e",
+    "playwright.config.ts",
+    "../packages/llm/src/llama-rn-module.d.ts"
+  ]
 }

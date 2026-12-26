@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
+    "@framework/llm": "file:../packages/llm",
     "expo": "~58.1.5",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.23",

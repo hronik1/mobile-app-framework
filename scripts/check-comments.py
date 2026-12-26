@@ -36,7 +36,9 @@ SUPPRESSION = re.compile(
 )
 EXTERNAL = re.compile(r"^(?:#|//) external: \S")
 CONTRACT_MARKER = re.compile(r"^#\s*phase:\s*contract\s*$")
-TRIPLE_SLASH_DIRECTIVE = re.compile(r"^/// <(?:reference|amd-\w+)\s[^>]*/>$")
+TRIPLE_SLASH_DIRECTIVE = re.compile(
+    r"^/// <(?:reference(?!\s+path\b)|amd-\w+)\s[^>]*/>$"
+)
 
 Finding = tuple[int, str, str]
 

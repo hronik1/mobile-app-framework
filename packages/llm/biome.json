@@ -1,0 +1,16 @@
+{
+  "root": false,
+  "files": {
+    "includes": ["!!**/*.md"]
+  },
+  "extends": ["../../frontend/biome.json"],
+  "formatter": {
+    "indentStyle": "space"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "asNeeded"
+    }
+  }
+}
