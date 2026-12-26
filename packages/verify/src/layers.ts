@@ -9,6 +9,7 @@ import { llmEval } from "./llm-eval";
 import { migrations } from "./migrations";
 import { mobile } from "./mobile";
 import type { Outcome } from "./result";
+import { scaffold } from "./scaffold";
 import { web } from "./web";
 
 export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features; real: boolean };
@@ -45,7 +46,7 @@ export const LAYERS = {
 	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
 	mobile: { status: "built", minMemoryMb: 4096, run: mobile },
 	e2e: { status: "built", minMemoryMb: 4096, run: e2e },
-	scaffold: { status: "planned", pr: 16 },
+	scaffold: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: scaffold },
 	deploy: { status: "planned", pr: 19 },
 	cloud: { status: "planned", pr: 20 },
 } satisfies Record<string, Layer>;

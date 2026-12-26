@@ -31,7 +31,7 @@ jobs:
         working-directory: frontend
       - run: bun ci
         working-directory: mobile
-      - run: ./verify backend migrations api async design --json
+      - run: ./verify backend migrations api async design scaffold --json
       - run: ./verify llm --json
       - name: Upload verify-out
         if: ${{ !cancelled() }}
