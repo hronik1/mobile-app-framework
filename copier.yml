@@ -22,7 +22,7 @@ _exclude:
   - ops/verify/contracts/mobile-*
 
 _tasks:
-  - uv run --no-project --with pyyaml python scripts/scaffold-answers.py
+  - python3 scripts/scaffold-answers.py
 
 project_name:
   type: str

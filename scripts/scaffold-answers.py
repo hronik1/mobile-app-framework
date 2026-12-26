@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
+import json
 import re
 import sys
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 ANSWERS = ROOT / ".copier-answers.yml"
@@ -32,10 +32,28 @@ class ScaffoldError(Exception):
 def load_answers() -> dict[str, object]:
     if not ANSWERS.is_file():
         raise ScaffoldError(f"{ANSWERS.name} not found; generate the app with copier copy")
-    data = yaml.safe_load(ANSWERS.read_text())
-    if not isinstance(data, dict):
-        raise ScaffoldError(f"{ANSWERS.name} must be a YAML mapping")
+    data: dict[str, object] = {}
+    for number, line in enumerate(ANSWERS.read_text().splitlines(), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*))?", line)
+        if match is None:
+            raise ScaffoldError(f"{ANSWERS.name}:{number}: expected a top-level key: value")
+        data[match.group(1)] = scalar(match.group(2) or "")
     return data
+
+
+def scalar(raw: str) -> object:
+    value = raw.strip()
+    if value in ("true", "True"):
+        return True
+    if value in ("false", "False"):
+        return False
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return json.loads(value)
+    return value
 
 
 def answer(data: dict[str, object], key: str) -> str:
