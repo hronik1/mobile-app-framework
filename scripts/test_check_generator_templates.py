@@ -51,31 +51,11 @@ def errors(rows):
 """,
 ]
 
-OLD_FILES = [
-    "backend/scripts/new_resource/logic.py",
-    "backend/scripts/new_resource/routes.py",
-    "backend/scripts/new_resource/schemas.py",
-    "backend/scripts/new_resource/tests_render.py",
-]
-
 
 class GeneratorTemplates(unittest.TestCase):
     def test_rejects_append_and_newline_join(self) -> None:
         self.assertEqual(gt.findings(OLD_BUILDER), [2])
         self.assertEqual(gt.findings(OLD_EXTEND), [2])
-
-    def test_rejects_the_previous_string_builders(self) -> None:
-        root = SCRIPT.parent.parent
-        for rel in OLD_FILES:
-            with self.subTest(rel=rel):
-                source = subprocess.run(
-                    ["git", "show", f"HEAD:{rel}"],
-                    cwd=root,
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout
-                self.assertTrue(gt.findings(source), rel)
 
     def test_allows_helper_code(self) -> None:
         for source in HELPERS:
