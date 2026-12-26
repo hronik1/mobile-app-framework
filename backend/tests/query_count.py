@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 from sqlalchemy import Connection, Engine, event
@@ -51,4 +51,4 @@ def assert_max_queries(bind: Engine | Session, max_queries: int) -> Iterator[lis
         )
 
 
-type QueryBudget = Callable[[Engine | Session, int], Iterator[list[str]]]
+type QueryBudget = Callable[[Engine | Session, int], AbstractContextManager[list[str]]]

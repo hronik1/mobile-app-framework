@@ -13,10 +13,12 @@ def render_service(spec: ResourceSpec) -> str:
     lines: list[str] = ["import uuid", ""]
     if spec.parents or spec.many_to_many:
         lines.append("from fastapi import HTTPException")
-    if spec.many_to_many:
+    nested_parent = any(snake(p.name) in spec.nests for p in spec.parents)
+    if spec.many_to_many or nested_parent:
         lines.append("from typing import Any, cast")
+    if spec.many_to_many:
         lines.append("from sqlalchemy.orm import selectinload")
-    if spec.parents and any(snake(p.name) in spec.nests for p in spec.parents):
+    if nested_parent:
         lines.append("from sqlalchemy.orm import joinedload")
     lines.append("from sqlmodel import Session, col, func, select")
     lines.append("")

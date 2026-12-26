@@ -110,11 +110,15 @@ def render_models(spec: ResourceSpec) -> str:
         lines.append("from app.resources.user.models import User, get_datetime_utc")
     else:
         lines.append("from app.resources.user.models import get_datetime_utc")
-    if related:
+    runtime = [p.name for p in spec.parents if p.nullable]
+    typed = [name for name in related if name not in runtime]
+    for name in runtime:
+        lines.append(f"from app.resources.{snake(name)}.models import {name}")
+    if typed:
         lines.append("from typing import TYPE_CHECKING")
         lines.append("")
         lines.append("if TYPE_CHECKING:")
-        for name in related:
+        for name in typed:
             lines.append(f"    from app.resources.{snake(name)}.models import {name}")
     lines.append("")
     lines.append("")
