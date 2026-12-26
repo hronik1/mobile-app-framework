@@ -12,7 +12,15 @@ function flow(commands: string, appId = "com.example.app"): string {
 
 describe("maestro flow validation", () => {
   test("the committed flows are valid and only select declared testIDs", () => {
-    expect(checkMaestroFlows(mobile)).toEqual({ flows: 3, problems: [] })
+    expect(checkMaestroFlows(mobile)).toEqual({
+      files: [
+        "assistant-fake-llm.yaml",
+        "login-and-items.yaml",
+        "upgrade-426.yaml",
+      ],
+      flows: 3,
+      problems: [],
+    })
   })
 
   test("accepts a flow whose ids exist", () => {

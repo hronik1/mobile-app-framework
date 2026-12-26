@@ -77,7 +77,11 @@ export function flowProblems(
   return problems
 }
 
+const FLOW_VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
+const PROVIDED_VARIABLES = ["EMAIL", "PASSWORD", "ITEM_TITLE"]
+
 export function checkMaestroFlows(mobile: string): {
+  files: string[]
   flows: number
   problems: string[]
 } {
@@ -90,7 +94,20 @@ export function checkMaestroFlows(mobile: string): {
     flowProblems(file, readFileSync(join(dir, file), "utf8"), testIds),
   )
   if (files.length === 0) problems.push("mobile/.maestro has no flows")
-  return { flows: files.length, problems }
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), "utf8")
+    const names = new Set(
+      [...text.matchAll(FLOW_VARIABLE)].map((m) => m[1] ?? ""),
+    )
+    for (const name of [...names].sort()) {
+      if (!PROVIDED_VARIABLES.includes(name)) {
+        problems.push(
+          `${file}: variable ${name} is not passed by ./verify mobile (passes ${PROVIDED_VARIABLES.join(", ")})`,
+        )
+      }
+    }
+  }
+  return { files, flows: files.length, problems }
 }
 
 if (import.meta.main) {

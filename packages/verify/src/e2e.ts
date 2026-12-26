@@ -4,7 +4,7 @@ import { ItemsService, LoginService } from "../../../mobile/src/client/sdk.gen";
 import { Stack } from "./compose";
 import { SetupError } from "./errors";
 import type { LayerContext } from "./layers";
-import { hostDeps, type MobileDeps, simulatorReady } from "./mobile";
+import { exposeApiPort, hostDeps, type MobileDeps, simulatorReady } from "./mobile";
 import { run } from "./proc";
 import type { Outcome } from "./result";
 import { parseSpans } from "./trace";
@@ -120,15 +120,47 @@ async function maestroFlow(ctx: LayerContext, stack: Stack, title: string): Prom
 		},
 	);
 	if (result.code !== 0) return `the Maestro flow failed, see ${ctx.log}`;
+	const hierarchy = await run(["maestro", "hierarchy"], { cwd: ctx.root, log: ctx.log });
+	const traceId = hierarchy.code === 0 ? (senderTraceId(hierarchy.out) ?? "") : "";
 	const literal = title.replaceAll("'", "''");
-	const rows = await stack.compose(
-		psqlArgs(
-			stack.env,
-			`SELECT i.id, coalesce(o.traceparent, '') FROM item i LEFT JOIN outbox o ON o.payload->>'item_id' = i.id::text AND o.type = 'item.created' WHERE i.title = '${literal}' ORDER BY i.created_at DESC LIMIT 1`,
-		),
-	);
-	const [itemId = "", traceparent = ""] = rows.out.trim().split("|");
-	return parseAppResult(JSON.stringify({ title, itemId, traceId: traceparent.split("-")[1] ?? "" }), "maestro");
+	const rows = await stack.compose(psqlArgs(stack.env, `SELECT id FROM item WHERE title = '${literal}' ORDER BY created_at DESC LIMIT 1`));
+	return parseAppResult(JSON.stringify({ title, itemId: rows.out.trim(), traceId }), "maestro");
+}
+
+type HierarchyNode = { attributes?: Record<string, unknown>; children?: unknown };
+
+function isTraceElement(values: string[]): boolean {
+	return values.some((v) => v === "last-trace-id" || v.endsWith(":id/last-trace-id"));
+}
+
+function attributeStrings(node: unknown): string[] {
+	if (typeof node !== "object" || node === null) return [];
+	return Object.values((node as HierarchyNode).attributes ?? {}).filter((v): v is string => typeof v === "string");
+}
+
+export function senderTraceId(hierarchy: string): string | undefined {
+	const start = hierarchy.indexOf("{");
+	const end = hierarchy.lastIndexOf("}");
+	if (start === -1 || end <= start) return undefined;
+	let root: unknown;
+	try {
+		root = JSON.parse(hierarchy.slice(start, end + 1));
+	} catch {
+		return undefined;
+	}
+	const found = new Set<string>();
+	const visit = (node: unknown): void => {
+		if (typeof node !== "object" || node === null) return;
+		const { children } = node as HierarchyNode;
+		if (isTraceElement(attributeStrings(node))) {
+			const texts = [...attributeStrings(node), ...(Array.isArray(children) ? children.flatMap(attributeStrings) : [])];
+			for (const text of texts) if (TRACE_ID.test(text.trim())) found.add(text.trim());
+		}
+		if (Array.isArray(children)) for (const child of children) visit(child);
+	};
+	visit(root);
+	const [only] = [...found];
+	return found.size === 1 ? only : undefined;
 }
 
 export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promise<Outcome> {
@@ -151,8 +183,19 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 		const services = ["db", "backend", "mailpit", "worker", "otel-collector", ...(temporal ? ["temporal", "workflow-worker"] : [])];
 		await stack.up(services);
 		const api = `http://${(await stack.must(["port", "backend", "8000"], "find the API port")).out.trim()}`;
-		const maestro = simulatorReady(await deps.probe());
-		const flow = maestro ? await maestroFlow(ctx, stack, `e2e item ${Date.now()}`) : await playwrightFlow(ctx, api, stack, resultPath);
+		const probe = await deps.probe();
+		const maestro = simulatorReady(probe);
+		let flow: AppResult | string;
+		if (maestro) {
+			const stopForward = await exposeApiPort(probe, new URL(api).port, ctx.log);
+			try {
+				flow = await maestroFlow(ctx, stack, `e2e item ${Date.now()}`);
+			} finally {
+				await stopForward();
+			}
+		} else {
+			flow = await playwrightFlow(ctx, api, stack, resultPath);
+		}
 		if (typeof flow === "string") return { kind: "fail", passed: 0, total: 1, failures: [flow] };
 		checks.push({ name: "app flow", problem: null });
 

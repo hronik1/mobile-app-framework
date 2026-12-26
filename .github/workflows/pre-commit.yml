@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: read
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
         with:

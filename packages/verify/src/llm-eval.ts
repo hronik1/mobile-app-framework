@@ -50,18 +50,42 @@ export type EvalReport = {
 	peakMemoryMb: number;
 	tasks: TaskResult[];
 };
+function readRates(dir: string, name: string, file: string): Record<string, number> {
+	const value: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		throw new SetupError(`evals/${name}/${file} must be an object of check rates`);
+	}
+	for (const [check, rate] of Object.entries(value)) {
+		if (typeof rate !== "number" || !Number.isFinite(rate)) {
+			throw new SetupError(`evals/${name}/${file} rate for ${check} is not a number`);
+		}
+	}
+	return value as Record<string, number>;
+}
 async function loadTask(root: string, name: string): Promise<Task> {
 	const dir = join(root, "evals", name);
 	for (const file of ["cases.jsonl", "scorer.ts", "prompt.ts", "thresholds.json", "baseline.json"]) {
 		if (!existsSync(join(dir, file))) throw new SetupError(`evals/${name}/${file} is missing`);
 	}
+	const checks = ((await import(join(dir, "scorer.ts"))) as { checks: Task["checks"] }).checks;
+	const thresholds = readRates(dir, name, "thresholds.json");
+	const baseline = readRates(dir, name, "baseline.json");
+	for (const [file, rates] of [
+		["thresholds.json", thresholds],
+		["baseline.json", baseline],
+	] as const) {
+		const missing = Object.keys(checks).filter((check) => !(check in rates));
+		const extra = Object.keys(rates).filter((check) => !(check in checks));
+		if (missing.length > 0 || extra.length > 0) {
+			throw new SetupError(
+				`evals/${name}/${file} does not match the scorer checks: missing [${missing.join(", ")}], unknown [${extra.join(", ")}]`,
+			);
+		}
+	}
 	const prompt = (await import(join(dir, "prompt.ts"))) as {
 		PROMPT_VERSION: string;
 		buildPrompt: (input: string) => string;
 		JSON_SCHEMA?: object;
-	};
-	const scorer = (await import(join(dir, "scorer.ts"))) as {
-		checks: Task["checks"];
 	};
 	const rows = readFileSync(join(dir, "cases.jsonl"), "utf8")
 		.split("\n")
@@ -72,9 +96,9 @@ async function loadTask(root: string, name: string): Promise<Task> {
 		promptVersion: prompt.PROMPT_VERSION,
 		buildPrompt: prompt.buildPrompt,
 		jsonSchema: prompt.JSON_SCHEMA,
-		checks: scorer.checks,
-		thresholds: JSON.parse(readFileSync(join(dir, "thresholds.json"), "utf8")) as Record<string, number>,
-		baseline: JSON.parse(readFileSync(join(dir, "baseline.json"), "utf8")) as Record<string, number>,
+		checks,
+		thresholds,
+		baseline,
 		rows,
 	};
 }
@@ -146,7 +170,13 @@ export async function runEval(
 			if (allPassed) passedCases += 1;
 		}
 		const checks = Object.entries(sums).map(([check, sum]) =>
-			judge(name, check, task.rows.length === 0 ? 0 : sum / task.rows.length, task.thresholds[check] ?? 0, task.baseline[check] ?? 0),
+			judge(
+				name,
+				check,
+				task.rows.length === 0 ? 0 : sum / task.rows.length,
+				task.thresholds[check] as number,
+				task.baseline[check] as number,
+			),
 		);
 		const passRate = task.rows.length === 0 ? 0 : passedCases / task.rows.length;
 		results.push({
