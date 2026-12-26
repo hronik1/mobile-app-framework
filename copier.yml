@@ -4,6 +4,10 @@ _answers_file: .copier-answers.yml
 
 _exclude:
   - .git
+  - .agents/skills/fastapi
+  - .agents/skills/sqlmodel
+  - .claude/skills/fastapi
+  - .claude/skills/sqlmodel
   - "**/.venv"
   - "**/node_modules"
   - "**/__pycache__"
