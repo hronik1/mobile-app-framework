@@ -4,7 +4,6 @@ import re
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parent.parent
 ANSWERS = ROOT / ".copier-answers.yml"
 
@@ -31,14 +30,18 @@ class ScaffoldError(Exception):
 
 def load_answers() -> dict[str, object]:
     if not ANSWERS.is_file():
-        raise ScaffoldError(f"{ANSWERS.name} not found; generate the app with copier copy")
+        raise ScaffoldError(
+            f"{ANSWERS.name} not found; generate the app with copier copy"
+        )
     data: dict[str, object] = {}
     for number, line in enumerate(ANSWERS.read_text().splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*))?", line)
         if match is None:
-            raise ScaffoldError(f"{ANSWERS.name}:{number}: expected a top-level key: value")
+            raise ScaffoldError(
+                f"{ANSWERS.name}:{number}: expected a top-level key: value"
+            )
         data[match.group(1)] = scalar(match.group(2) or "")
     return data
 
@@ -68,7 +71,9 @@ def answer(data: dict[str, object], key: str) -> str:
 def feature_value(data: dict[str, object], key: str) -> str:
     value = answer(data, key)
     if value not in FEATURES[key]:
-        raise ScaffoldError(f"{ANSWERS.name}: {key} must be one of {', '.join(FEATURES[key])}, got {value!r}")
+        raise ScaffoldError(
+            f"{ANSWERS.name}: {key} must be one of {', '.join(FEATURES[key])}, got {value!r}"
+        )
     return value
 
 
@@ -82,7 +87,9 @@ def substitute(relative: str, pattern: str, replacement: str) -> None:
     if not path.is_file():
         raise ScaffoldError(f"{relative} not found")
     text = path.read_text()
-    new, count = re.subn(pattern, lambda match: match.expand(replacement), text, flags=re.MULTILINE)
+    new, count = re.subn(
+        pattern, lambda match: match.expand(replacement), text, flags=re.MULTILINE
+    )
     if count == 0:
         raise ScaffoldError(f"{relative}: nothing matched {pattern!r}")
     if new != text:
@@ -94,14 +101,18 @@ def apply_branding(data: dict[str, object]) -> None:
     slug = answer(data, "project_slug")
     bundle = answer(data, "bundle_id")
     if any(char in name for char in '"\\<>'):
-        raise ScaffoldError("project_name must not contain quotes, backslashes, or angle brackets")
+        raise ScaffoldError(
+            "project_name must not contain quotes, backslashes, or angle brackets"
+        )
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
-        raise ScaffoldError(f"project_slug must match ^[a-z0-9][a-z0-9-]*$, got {slug!r}")
+        raise ScaffoldError(
+            f"project_slug must match ^[a-z0-9][a-z0-9-]*$, got {slug!r}"
+        )
     if not BUNDLE_ID.fullmatch(bundle):
         raise ScaffoldError(f"bundle_id must be a dotted identifier, got {bundle!r}")
     scheme = re.sub(r"[^a-z0-9]", "", slug)
 
-    substitute(".env.example", r'^PROJECT_NAME=.*$', f'PROJECT_NAME="{name}"')
+    substitute(".env.example", r"^PROJECT_NAME=.*$", f'PROJECT_NAME="{name}"')
     substitute("frontend/index.html", r"<title>.*</title>", f"<title>{name}</title>")
     substitute(
         "frontend/src/components/Common/Footer.tsx",
@@ -109,16 +120,30 @@ def apply_branding(data: dict[str, object]) -> None:
         rf"\g<1>{name} - {{currentYear}}",
     )
     substitute("package.json", r'^(\s*"name": )"[^"]*"', rf'\g<1>"{slug}"')
-    substitute("compose.yml", r"^(\s*image: )(?:backend|[a-z0-9-]+-backend):latest$", rf"\g<1>{slug}-backend:latest")
+    substitute(
+        "compose.yml",
+        r"^(\s*image: )(?:backend|[a-z0-9-]+-backend):latest$",
+        rf"\g<1>{slug}-backend:latest",
+    )
     substitute("mobile/app.json", r'^(\s*"name": )"[^"]*"', rf'\g<1>"{name}"')
     substitute("mobile/app.json", r'^(\s*"slug": )"[^"]*"', rf'\g<1>"{slug}"')
     substitute("mobile/app.json", r'^(\s*"scheme": )"[^"]*"', rf'\g<1>"{scheme}"')
-    substitute("mobile/app.json", r'^(\s*"bundleIdentifier": )"[^"]*"', rf'\g<1>"{bundle}"')
+    substitute(
+        "mobile/app.json", r'^(\s*"bundleIdentifier": )"[^"]*"', rf'\g<1>"{bundle}"'
+    )
     substitute("mobile/app.json", r'^(\s*"package": )"[^"]*"', rf'\g<1>"{bundle}"')
     for flow in sorted((ROOT / "mobile/.maestro").glob("*.yaml")):
         substitute(str(flow.relative_to(ROOT)), r"^appId: \S+$", f"appId: {bundle}")
-    substitute("mobile/scripts/maestro-flows.ts", r'^export const APP_ID = "[^"]*"$', f'export const APP_ID = "{bundle}"')
-    substitute("mobile/tests/unit/maestro-flows.test.ts", r'(appId = )"[^"]*"', rf'\g<1>"{bundle}"')
+    substitute(
+        "mobile/scripts/maestro-flows.ts",
+        r'^export const APP_ID = "[^"]*"$',
+        f'export const APP_ID = "{bundle}"',
+    )
+    substitute(
+        "mobile/tests/unit/maestro-flows.test.ts",
+        r'(appId = )"[^"]*"',
+        rf'\g<1>"{bundle}"',
+    )
     substitute(
         "mobile/tests/unit/maestro-flows.test.ts",
         r"appId must be [^,]+, got",

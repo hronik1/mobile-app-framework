@@ -58,7 +58,9 @@ def main(argv: list[str]) -> int:
             return fail(f"unknown argument {arg}; usage: scripts/init-env [--force]")
     target = ROOT / ".env"
     if target.exists() and not force:
-        print("init-env: .env already exists; leaving it unchanged (pass --force to regenerate)")
+        print(
+            "init-env: .env already exists; leaving it unchanged (pass --force to regenerate)"
+        )
         return 0
     try:
         content = render()

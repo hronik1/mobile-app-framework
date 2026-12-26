@@ -72,7 +72,9 @@ class InitEnvTest(unittest.TestCase):
         self.assertNotIn("changethis", (self.tmp / ".env").read_text())
 
     def test_project_name_comes_from_copier_answers(self) -> None:
-        (self.tmp / ".copier-answers.yml").write_text("project_name: Acme Notes\nproject_slug: acme-notes\n")
+        (self.tmp / ".copier-answers.yml").write_text(
+            "project_name: Acme Notes\nproject_slug: acme-notes\n"
+        )
         self.assertEqual(self.run_init().returncode, 0)
         self.assertEqual(parse_env(self.tmp / ".env")["PROJECT_NAME"], '"Acme Notes"')
 
@@ -111,7 +113,10 @@ class ScaffoldAnswersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "scripts").mkdir()
-            shutil.copy(SCRIPTS / "scaffold-answers.py", root / "scripts" / "scaffold-answers.py")
+            shutil.copy(
+                SCRIPTS / "scaffold-answers.py",
+                root / "scripts" / "scaffold-answers.py",
+            )
             result = subprocess.run(
                 [sys.executable, str(root / "scripts" / "scaffold-answers.py")],
                 capture_output=True,

@@ -8,7 +8,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 import importlib.util
 
-spec = importlib.util.spec_from_file_location("scaffold_answers", ROOT / "scripts" / "scaffold-answers.py")
+spec = importlib.util.spec_from_file_location(
+    "scaffold_answers", ROOT / "scripts" / "scaffold-answers.py"
+)
 if spec is None or spec.loader is None:
     raise SystemExit("feature: cannot load scripts/scaffold-answers.py")
 scaffold = importlib.util.module_from_spec(spec)
@@ -23,7 +25,11 @@ def fail(message: str) -> int:
 
 
 def toggleable() -> list[str]:
-    return [key for key, choices in scaffold.FEATURES.items() if "none" in choices or key in OFF]
+    return [
+        key
+        for key, choices in scaffold.FEATURES.items()
+        if "none" in choices or key in OFF
+    ]
 
 
 def target_value(feature: str, enable: bool) -> str:
@@ -53,7 +59,9 @@ def copier() -> list[str]:
         return ["copier"]
     if shutil.which("uvx"):
         return ["uvx", "--from", "copier", "copier"]
-    raise scaffold.ScaffoldError("copier not found; install it or install uv so uvx can run it")
+    raise scaffold.ScaffoldError(
+        "copier not found; install it or install uv so uvx can run it"
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -75,10 +83,16 @@ def main(argv: list[str]) -> int:
             print(f"{action}-feature: {feature} is already {current}")
             return 0
         dirty = subprocess.run(
-            ["git", "status", "--porcelain"], cwd=ROOT, check=True, capture_output=True, text=True
+            ["git", "status", "--porcelain"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout
         if dirty.strip():
-            return fail("the git tree has uncommitted changes; commit or stash them before copier update")
+            return fail(
+                "the git tree has uncommitted changes; commit or stash them before copier update"
+            )
         command = [
             *copier(),
             "update",
@@ -88,13 +102,15 @@ def main(argv: list[str]) -> int:
             "--data",
             f"{feature}={value}",
         ]
-        result = subprocess.run(command, cwd=ROOT)
+        result = subprocess.run(command, cwd=ROOT, check=False)
         if result.returncode != 0:
             return fail(f"copier update failed with exit code {result.returncode}")
         updated = scaffold.load_answers()
         recorded = scaffold.feature_value(updated, feature)
         if recorded != value:
-            return fail(f".copier-answers.yml has {feature}={recorded}, expected {value}")
+            return fail(
+                f".copier-answers.yml has {feature}={recorded}, expected {value}"
+            )
     except scaffold.ScaffoldError as error:
         return fail(str(error))
     except subprocess.CalledProcessError as error:
