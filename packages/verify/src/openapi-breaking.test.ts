@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SetupError } from "./errors";
 import { findBreakingChanges } from "./openapi-breaking";
 
 type Json = Record<string, unknown>;
@@ -309,5 +310,25 @@ describe("findBreakingChanges", () => {
 		expect(findBreakingChanges(recursiveSpec(mutualSchemas()), next)).toEqual([
 			"GET /nodes/ 200 response.b: removed response property 'label'",
 		]);
+	});
+
+	test("a spec or paths that is not an object is a setup error", () => {
+		expect(() => findBreakingChanges({}, spec())).toThrow(SetupError);
+		expect(() => findBreakingChanges(spec(), { openapi: "3.1.0", paths: [] })).toThrow(SetupError);
+		expect(() => findBreakingChanges(null, spec())).toThrow(SetupError);
+	});
+
+	test("an unresolved $ref is a setup error", () => {
+		const next = mutate((s) => {
+			props(s, "Item").title = { $ref: "#/components/schemas/Missing" };
+		});
+		expect(() => findBreakingChanges(spec(), next)).toThrow("unresolved $ref '#/components/schemas/Missing'");
+	});
+
+	test("removed request media type", () => {
+		const next = mutate((s) => {
+			(op(s, "/items/", "post").requestBody as Json).content = { "application/xml": { schema: { type: "object" } } };
+		});
+		expect(findBreakingChanges(spec(), next)).toEqual(["POST /items/: removed request content 'application/json'"]);
 	});
 });

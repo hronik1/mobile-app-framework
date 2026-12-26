@@ -1,3 +1,5 @@
+import { SetupError } from "./errors";
+
 type Json = Record<string, unknown>;
 
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
@@ -21,9 +23,12 @@ function resolve(spec: Json, value: unknown, seen: Set<string> = new Set()): Jso
 		seen.add(ref);
 		let target: unknown = spec;
 		for (const part of ref.replace(/^#\//, "").split("/")) {
-			target = object(target)[part.replace(/~1/g, "/").replace(/~0/g, "~")];
+			const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+			if (!isObject(target) || !(key in target)) throw new SetupError(`unresolved $ref '${ref}'`);
+			target = target[key];
 		}
-		node = object(target);
+		if (!isObject(target)) throw new SetupError(`unresolved $ref '${ref}'`);
+		node = target;
 	}
 	return node;
 }
@@ -165,13 +170,18 @@ function content(spec: Json, holder: unknown): Map<string, unknown> {
 	return new Map(Object.entries(media).map(([type, value]) => [type, object(value).schema]));
 }
 
+function specObject(value: unknown, name: string): Json {
+	if (!isObject(value)) throw new SetupError(`the ${name} OpenAPI spec is not an object`);
+	return value;
+}
+
 export function findBreakingChanges(oldSpec: unknown, newSpec: unknown): string[] {
-	const before = object(oldSpec);
-	const after = object(newSpec);
+	const before = specObject(oldSpec, "old");
+	const after = specObject(newSpec, "new");
 	const out: string[] = [];
 	const seen: Seen = new WeakMap();
-	const newPaths = object(after.paths);
-	for (const [path, oldItemRaw] of Object.entries(object(before.paths))) {
+	const newPaths = specObject(after.paths, "new paths");
+	for (const [path, oldItemRaw] of Object.entries(specObject(before.paths, "old paths"))) {
 		const oldItem = resolve(before, oldItemRaw);
 		if (!(path in newPaths)) {
 			out.push(`${path}: removed path`);
@@ -209,8 +219,11 @@ export function findBreakingChanges(oldSpec: unknown, newSpec: unknown): string[
 				if (oldBody !== undefined) {
 					const newContent = content(after, newBody);
 					for (const [type, oldSchema] of content(before, oldBody)) {
-						if (newContent.has(type))
-							compareSchema(before, after, oldSchema, newContent.get(type), `${label} request ${type}`, "request", out, seen);
+						if (!newContent.has(type)) {
+							out.push(`${label}: removed request content '${type}'`);
+							continue;
+						}
+						compareSchema(before, after, oldSchema, newContent.get(type), `${label} request ${type}`, "request", out, seen);
 					}
 				}
 			}
