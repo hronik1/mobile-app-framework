@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs"
+
 import { expect, test } from "@playwright/test"
 
 import { required } from "../tests/env"
@@ -39,7 +41,7 @@ test("creates an item and records its title and trace id", async ({ page }) => {
 
   const resultPath = process.env.E2E_RESULT_PATH
   if (resultPath) {
-    await Bun.write(
+    writeFileSync(
       resultPath,
       `${JSON.stringify({ title, itemId: item.id, traceId })}\n`,
     )
