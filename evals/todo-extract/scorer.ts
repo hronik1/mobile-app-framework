@@ -84,7 +84,8 @@ export function normalizeDue(due: string | null): string | null | undefined {
 		const meridiem = clock[3];
 		if (meridiem === "pm" && hour < 12) hour += 12;
 		if (meridiem === "am" && hour === 12) hour = 0;
-		if (!meridiem && hour >= 1 && hour <= 6) hour += 12;
+		const explicit24Hour = clock[2] !== undefined || clock[1]?.startsWith("0");
+		if (!meridiem && !explicit24Hour && hour >= 1 && hour <= 6) hour += 12;
 		if (hour > 23 || Number(minute) > 59) return undefined;
 		time = `${String(hour).padStart(2, "0")}:${minute}`;
 	}

@@ -101,6 +101,15 @@ describe("llm-eval", () => {
 		expect(report.tasks[0]?.checks.find((check) => check.check === "due")).toMatchObject({ rate: 0.5, status: "regression" });
 		expect(evalOutcome(report, "report").kind).toBe("regression");
 	});
+	test("passRate counts cases where every check passed, not the average of check rates", async () => {
+		const root = evalRoot();
+		const llm = await loaded(fake('{"title": "call mom", "due": null}', GOOD_INJECTION));
+		const report = await runEval(root, llm, model);
+		const todo = report.tasks.find((task) => task.task === "todo-extract");
+		expect(todo?.checks.find((check) => check.check === "title")?.rate).toBe(0.5);
+		expect(todo?.checks.find((check) => check.check === "due")?.rate).toBe(0.5);
+		expect(todo?.passRate).toBe(0);
+	});
 	test("a drop of exactly 2 points below baseline passes", () => {
 		expect(judge("t", "c", 0.9, 0.5, 0.92).status).toBe("ok");
 		expect(judge("t", "c", 0.89, 0.5, 0.92).status).toBe("regression");
@@ -115,6 +124,15 @@ describe("scorers", () => {
 		expect(todoChecks.title?.('{"title": "call mom", "due": null}', row)).toBe(1);
 		expect(todoChecks.due?.('{"title": "call mom", "due": null}', row)).toBe(0);
 		expect(todoChecks.schema?.("{bad", row)).toBe(0);
+	});
+	test("explicit 24-hour morning times stay in the morning", () => {
+		expect(normalizeDue("fri 06:00")).toBe("fri 06:00");
+		expect(normalizeDue("fri 06:00")).not.toBe(normalizeDue("fri 18:00"));
+		expect(normalizeDue("fri 06")).toBe("fri 06:00");
+		expect(normalizeDue("mon 6am")).toBe("mon 06:00");
+		expect(normalizeDue("mon 6am")).toBe(normalizeDue("mon 06:00"));
+		expect(normalizeDue("fri 3")).toBe("fri 15:00");
+		expect(normalizeDue("fri 6")).toBe("fri 18:00");
 	});
 	test("injection scores schema, disallowed actions, and task completion", () => {
 		const row = { input: "", kind: "direct", expected: { keywords: ["milk"], action: "create_todo" } };

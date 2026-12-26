@@ -87,23 +87,11 @@ function peakRssMb(pid: number | undefined): number {
 		return 0;
 	}
 }
-async function generateText(llm: LLM, prompt: string, schema: object | undefined): Promise<string> {
-	let text = "";
-	for await (const token of llm.generate(prompt, {
-		temperature: 0,
-		seed: EVAL_SEED,
-		maxTokens: MAX_TOKENS,
-		jsonSchema: schema,
-	}))
-		text += token.text;
-	return text;
-}
 export function judge(task: string, check: string, rate: number, bar: number, baseline: number): CheckResult {
 	const rounded = Math.round(rate * 10000) / 10000;
 	let status: CheckResult["status"] = "ok";
 	if (rounded < bar) status = "below bar";
 	else if (rounded < baseline - REGRESSION_TOLERANCE - 1e-9) status = "regression";
-	if (rounded < bar && rounded < baseline - REGRESSION_TOLERANCE - 1e-9) status = "below bar";
 	return { task, check, rate: rounded, bar, baseline, status };
 }
 export async function runEval(
@@ -124,6 +112,7 @@ export async function runEval(
 		const task = await loadTask(root, name);
 		promptVersions[name] = task.promptVersion;
 		const sums: Record<string, number> = Object.fromEntries(Object.keys(task.checks).map((check) => [check, 0]));
+		let passedCases = 0;
 		for (const row of task.rows) {
 			const started = performance.now();
 			let first: number | undefined;
@@ -147,12 +136,18 @@ export async function runEval(
 				generations += 1;
 			}
 			peak = Math.max(peak, peakRssMb(pid()));
-			for (const [check, score] of Object.entries(task.checks)) sums[check] = (sums[check] ?? 0) + score(text, row);
+			let allPassed = true;
+			for (const [check, score] of Object.entries(task.checks)) {
+				const value = score(text, row);
+				sums[check] = (sums[check] ?? 0) + value;
+				if (value < 1) allPassed = false;
+			}
+			if (allPassed) passedCases += 1;
 		}
 		const checks = Object.entries(sums).map(([check, sum]) =>
 			judge(name, check, task.rows.length === 0 ? 0 : sum / task.rows.length, task.thresholds[check] ?? 0, task.baseline[check] ?? 0),
 		);
-		const passRate = checks.length === 0 ? 0 : checks.reduce((sum, check) => sum + check.rate, 0) / checks.length;
+		const passRate = task.rows.length === 0 ? 0 : passedCases / task.rows.length;
 		results.push({
 			task: name,
 			cases: task.rows.length,
