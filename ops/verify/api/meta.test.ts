@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MetaService, UsersService } from "../../../frontend/src/client/sdk.gen";
-import { auth, signUp } from "./client";
+import { auth, MetaService, signUp, UsersService } from "./client";
 
 function appVersion(version: string) {
 	return { headers: { "X-App-Version": version }, throwOnError: false } as const;

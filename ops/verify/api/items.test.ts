@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ItemsService } from "../../../frontend/src/client/sdk.gen";
-import { auth, signUp } from "./client";
+import { auth, ItemsService, signUp } from "./client";
 
 describe("items", () => {
 	test("create, read, update, list, and delete an item", async () => {

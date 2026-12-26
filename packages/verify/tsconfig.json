@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src", "../../ops/verify"]
+  "include": ["src", "../../ops/verify"],
+  "exclude": ["../../ops/verify/contracts/*/client"]
 }

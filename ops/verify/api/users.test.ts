@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LoginService, UsersService } from "../../../frontend/src/client/sdk.gen";
-import { auth, logIn, signUp, superuser } from "./client";
+import { auth, LoginService, logIn, signUp, superuser, UsersService } from "./client";
 
 describe("users", () => {
 	test("sign up, then log in, then read me", async () => {
