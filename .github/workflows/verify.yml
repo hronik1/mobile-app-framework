@@ -15,9 +15,8 @@ permissions:
 
 jobs:
   verify:
-    # PR 17 adds the remaining layers, the arm64 runner, and the macOS jobs.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -37,7 +36,7 @@ jobs:
         working-directory: frontend
       - run: bun ci
         working-directory: mobile
-      - run: ./verify backend migrations api async design scaffold --json
+      - run: ./verify backend migrations api async design web scaffold --json
       - run: ./verify llm --json
       - name: Upload verify-out
         if: ${{ !cancelled() }}
@@ -49,7 +48,7 @@ jobs:
           retention-days: 14
 
   mobile-web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
@@ -73,3 +72,27 @@ jobs:
           path: verify-out
           include-hidden-files: true
           retention-days: 14
+
+  alls-green-playwright:
+    if: always()
+    needs:
+      - verify
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
+
+  test-docker-compose:
+    if: always()
+    needs:
+      - verify
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
