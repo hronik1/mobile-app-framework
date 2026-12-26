@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
 
 import importlib.util
 
@@ -71,8 +70,9 @@ def main(argv: list[str]) -> int:
         answers = scaffold.load_answers()
         value = target_value(feature, enable)
         current = scaffold.feature_value(answers, feature)
-        if current == value:
-            print(f"{action}-feature: {feature} is already {value}")
+        off = OFF.get(feature, "none")
+        if current == value or (enable and current != off):
+            print(f"{action}-feature: {feature} is already {current}")
             return 0
         dirty = subprocess.run(
             ["git", "status", "--porcelain"], cwd=ROOT, check=True, capture_output=True, text=True
