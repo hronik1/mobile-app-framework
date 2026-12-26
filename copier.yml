@@ -23,6 +23,7 @@ _exclude:
 
 _tasks:
   - python3 scripts/scaffold-answers.py
+  - python3 scripts/init-env
 
 project_name:
   type: str
