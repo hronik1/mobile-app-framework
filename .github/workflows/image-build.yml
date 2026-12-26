@@ -1,0 +1,43 @@
+name: image-build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - backend/**
+      - frontend/**
+      - package.json
+      - bun.lock
+      - uv.lock
+      - pyproject.toml
+      - "**/Dockerfile*"
+      - .github/workflows/image-build.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  image-build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4.4.0
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/arm64,linux/amd64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
