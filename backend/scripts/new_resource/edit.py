@@ -155,7 +155,7 @@ def add_parent_routes(root: Path, spec: ResourceSpec) -> None:
             f"{spec.name}Public, {plural(spec.name)}Public\n"
             f"from app.resources.{snake(spec.name)}.service import {spec.name}Service"
             + (
-                ", to_public as {snake(spec.name)}_to_public"
+                f", to_public as {snake(spec.name)}_to_public"
                 if spec.many_to_many or spec.nests
                 else ""
             )
