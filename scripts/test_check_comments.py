@@ -80,6 +80,14 @@ class CheckCommentsTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(categories(path, source), [])
 
+    def test_reference_path_directives_fail(self) -> None:
+        for path, source in [
+            ("a.ts", '/// <reference path="../types.d.ts" />\n'),
+            ("a.d.ts", '/// <reference path="./other.d.ts" />\n'),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(categories(path, source), ["comment"])
+
     def test_external_needs_a_reason_and_a_line_comment(self) -> None:
         self.assertEqual(categories("a.py", "# external:\n"), ["comment"])
         self.assertEqual(categories("a.ts", "/* external: x */\n"), ["comment"])
