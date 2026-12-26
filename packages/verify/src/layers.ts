@@ -6,6 +6,7 @@ import { design } from "./design";
 import { llm } from "./llm";
 import { llmEval } from "./llm-eval";
 import { migrations } from "./migrations";
+import { mobile } from "./mobile";
 import type { Outcome } from "./result";
 import { web } from "./web";
 
@@ -41,7 +42,7 @@ export const LAYERS = {
 	"llm-eval": { status: "built", gate: llmOn, minMemoryMb: 4096, run: llmEval },
 	web: { status: "built", gate: webOn, minMemoryMb: BROWSER_MEMORY_MB, run: web },
 	design: { status: "built", minMemoryMb: BROWSER_MEMORY_MB, run: design },
-	mobile: { status: "planned", pr: 15 },
+	mobile: { status: "built", minMemoryMb: 4096, run: mobile },
 	e2e: { status: "planned", pr: 15 },
 	scaffold: { status: "planned", pr: 16 },
 	deploy: { status: "planned", pr: 19 },
