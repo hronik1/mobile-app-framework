@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { api } from "./api";
 import { backend } from "./backend";
 import { Stack } from "./compose";
+import { copierScaffold } from "./copier-scaffold";
 import { SetupError } from "./errors";
 import type { LayerContext } from "./layers";
 import { migrations } from "./migrations";
@@ -145,7 +146,7 @@ export async function scaffold(ctx: LayerContext): Promise<Outcome> {
 		}
 		await stack.down();
 		const inner: LayerContext = { ...ctx, root: worktree };
-		const outcomes = [await backend(inner), await migrations(inner), await api(inner)];
+		const outcomes = [await copierScaffold(ctx), await backend(inner), await migrations(inner), await api(inner)];
 		const result = combine(outcomes);
 		if (result.kind === "pass") return { ...result, passed: result.passed + 2, total: result.total + 2 };
 		return result;
