@@ -25,6 +25,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version-file: .tool-versions
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          version: "latest-known"
       - run: ./verify doctor
       - run: bun ci
       - run: bunx playwright install --with-deps chromium
