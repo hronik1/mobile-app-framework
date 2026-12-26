@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, metaReadMetaData, metaReadMetaResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
+import type { itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, metaReadMetaData, metaReadMetaResponses, notebooksCreateNotebookData, notebooksCreateNotebookErrors, notebooksCreateNotebookResponses, notebooksDeleteNotebookData, notebooksDeleteNotebookErrors, notebooksDeleteNotebookResponses, notebooksReadNotebookData, notebooksReadNotebookErrors, notebooksReadNotebookNotesData, notebooksReadNotebookNotesErrors, notebooksReadNotebookNotesResponses, notebooksReadNotebookResponses, notebooksReadNotebooksData, notebooksReadNotebooksErrors, notebooksReadNotebooksResponses, notebooksUpdateNotebookData, notebooksUpdateNotebookErrors, notebooksUpdateNotebookResponses, notesCreateNoteData, notesCreateNoteErrors, notesCreateNoteResponses, notesDeleteNoteData, notesDeleteNoteErrors, notesDeleteNoteResponses, notesReadNoteData, notesReadNoteErrors, notesReadNoteResponses, notesReadNotesData, notesReadNotesErrors, notesReadNotesResponses, notesReplaceNoteTagsData, notesReplaceNoteTagsErrors, notesReplaceNoteTagsResponses, notesUpdateNoteData, notesUpdateNoteErrors, notesUpdateNoteResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, tagsCreateTagData, tagsCreateTagErrors, tagsCreateTagResponses, tagsDeleteTagData, tagsDeleteTagErrors, tagsDeleteTagResponses, tagsReadTagData, tagsReadTagErrors, tagsReadTagResponses, tagsReadTagsData, tagsReadTagsErrors, tagsReadTagsResponses, tagsUpdateTagData, tagsUpdateTagErrors, tagsUpdateTagResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -298,6 +298,227 @@ export class ItemsService {
         return (options.client ?? client).put<itemsUpdateItemResponses, itemsUpdateItemErrors, ThrowOnError>({
             security: [{ scheme: 'bearer', type: 'http' }],
             url: '/api/v1/items/{id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
+export class NotebooksService {
+    /**
+     * Read Notebooks
+     */
+    public static readNotebooks<ThrowOnError extends boolean = true>(options?: Options<notebooksReadNotebooksData, ThrowOnError>) {
+        return (options?.client ?? client).get<notebooksReadNotebooksResponses, notebooksReadNotebooksErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/',
+            ...options
+        });
+    }
+    
+    /**
+     * Create Notebook
+     */
+    public static createNotebook<ThrowOnError extends boolean = true>(options: Options<notebooksCreateNotebookData, ThrowOnError>) {
+        return (options.client ?? client).post<notebooksCreateNotebookResponses, notebooksCreateNotebookErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Notebook
+     */
+    public static deleteNotebook<ThrowOnError extends boolean = true>(options: Options<notebooksDeleteNotebookData, ThrowOnError>) {
+        return (options.client ?? client).delete<notebooksDeleteNotebookResponses, notebooksDeleteNotebookErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Read Notebook
+     */
+    public static readNotebook<ThrowOnError extends boolean = true>(options: Options<notebooksReadNotebookData, ThrowOnError>) {
+        return (options.client ?? client).get<notebooksReadNotebookResponses, notebooksReadNotebookErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Notebook
+     */
+    public static updateNotebook<ThrowOnError extends boolean = true>(options: Options<notebooksUpdateNotebookData, ThrowOnError>) {
+        return (options.client ?? client).put<notebooksUpdateNotebookResponses, notebooksUpdateNotebookErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/{id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Read Notebook Notes
+     */
+    public static readNotebookNotes<ThrowOnError extends boolean = true>(options: Options<notebooksReadNotebookNotesData, ThrowOnError>) {
+        return (options.client ?? client).get<notebooksReadNotebookNotesResponses, notebooksReadNotebookNotesErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notebooks/{id}/notes',
+            ...options
+        });
+    }
+}
+
+export class TagsService {
+    /**
+     * Read Tags
+     */
+    public static readTags<ThrowOnError extends boolean = true>(options?: Options<tagsReadTagsData, ThrowOnError>) {
+        return (options?.client ?? client).get<tagsReadTagsResponses, tagsReadTagsErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/',
+            ...options
+        });
+    }
+    
+    /**
+     * Create Tag
+     */
+    public static createTag<ThrowOnError extends boolean = true>(options: Options<tagsCreateTagData, ThrowOnError>) {
+        return (options.client ?? client).post<tagsCreateTagResponses, tagsCreateTagErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Tag
+     */
+    public static deleteTag<ThrowOnError extends boolean = true>(options: Options<tagsDeleteTagData, ThrowOnError>) {
+        return (options.client ?? client).delete<tagsDeleteTagResponses, tagsDeleteTagErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Read Tag
+     */
+    public static readTag<ThrowOnError extends boolean = true>(options: Options<tagsReadTagData, ThrowOnError>) {
+        return (options.client ?? client).get<tagsReadTagResponses, tagsReadTagErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Tag
+     */
+    public static updateTag<ThrowOnError extends boolean = true>(options: Options<tagsUpdateTagData, ThrowOnError>) {
+        return (options.client ?? client).put<tagsUpdateTagResponses, tagsUpdateTagErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/{id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
+export class NotesService {
+    /**
+     * Read Notes
+     */
+    public static readNotes<ThrowOnError extends boolean = true>(options?: Options<notesReadNotesData, ThrowOnError>) {
+        return (options?.client ?? client).get<notesReadNotesResponses, notesReadNotesErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/',
+            ...options
+        });
+    }
+    
+    /**
+     * Create Note
+     */
+    public static createNote<ThrowOnError extends boolean = true>(options: Options<notesCreateNoteData, ThrowOnError>) {
+        return (options.client ?? client).post<notesCreateNoteResponses, notesCreateNoteErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Delete Note
+     */
+    public static deleteNote<ThrowOnError extends boolean = true>(options: Options<notesDeleteNoteData, ThrowOnError>) {
+        return (options.client ?? client).delete<notesDeleteNoteResponses, notesDeleteNoteErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Read Note
+     */
+    public static readNote<ThrowOnError extends boolean = true>(options: Options<notesReadNoteData, ThrowOnError>) {
+        return (options.client ?? client).get<notesReadNoteResponses, notesReadNoteErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/{id}',
+            ...options
+        });
+    }
+    
+    /**
+     * Update Note
+     */
+    public static updateNote<ThrowOnError extends boolean = true>(options: Options<notesUpdateNoteData, ThrowOnError>) {
+        return (options.client ?? client).put<notesUpdateNoteResponses, notesUpdateNoteErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/{id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Replace Note Tags
+     */
+    public static replaceNoteTags<ThrowOnError extends boolean = true>(options: Options<notesReplaceNoteTagsData, ThrowOnError>) {
+        return (options.client ?? client).put<notesReplaceNoteTagsResponses, notesReplaceNoteTagsErrors, ThrowOnError>({
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/notes/{id}/tags',
             ...options,
             headers: {
                 'Content-Type': 'application/json',
