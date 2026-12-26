@@ -1,6 +1,6 @@
 import { checkMaestroFlows } from "../../../mobile/scripts/maestro-flows";
 import type { LayerContext } from "./layers";
-import { run } from "./proc";
+import { type Run, run } from "./proc";
 import type { Outcome } from "./result";
 
 export const NO_SIMULATOR = "no booted simulator or maestro CLI (needs macOS or Linux with KVM)";
@@ -11,21 +11,23 @@ export type DeviceProbe = {
 	androidBooted: boolean;
 };
 
+export type CommandRunner = (cmd: string[]) => Promise<Run>;
+
 export type MobileDeps = {
 	probe: () => Promise<DeviceProbe>;
 	maestroTest: (ctx: LayerContext) => Promise<{ code: number }>;
 };
 
-async function output(cmd: string[]): Promise<string | null> {
-	const result = await run(cmd);
+async function output(exec: CommandRunner, cmd: string[]): Promise<string | null> {
+	const result = await exec(cmd);
 	return result.code === 0 ? result.out : null;
 }
 
-export async function probeDevices(): Promise<DeviceProbe> {
+export async function probeDevices(exec: CommandRunner = run): Promise<DeviceProbe> {
 	const [maestro, ios, android] = await Promise.all([
-		output(["maestro", "--version"]),
-		output(["xcrun", "simctl", "list", "devices", "booted"]),
-		output(["adb", "devices"]),
+		output(exec, ["maestro", "--version"]),
+		output(exec, ["xcrun", "simctl", "list", "devices", "booted"]),
+		output(exec, ["adb", "devices"]),
 	]);
 	return {
 		maestro: maestro !== null,
