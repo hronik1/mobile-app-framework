@@ -6,6 +6,7 @@
       "name": "mobile",
       "dependencies": {
         "@expo/metro-runtime": "~58.0.19",
+        "@framework/llm": "file:../packages/llm",
         "expo": "~58.1.5",
         "expo-constants": "~58.0.16",
         "expo-dev-client": "~58.0.23",
@@ -273,6 +274,8 @@
     "@expo/ws-tunnel": ["@expo/ws-tunnel@2.1.2", "", { "dependencies": { "2g": "^1.0.1", "fetch-nodeshim": "^0.4.12" }, "peerDependencies": { "ws": "^8.0.0" } }, "sha512-rL1m6Foo2nsgjT2FTXGJv29ctNopCfNxiP1TRntI4ZJt2+CVAi4S91+9eRHyoBdp/0sAM9XGFEt5poVaiHPziQ=="],
 
     "@expo/xcpretty": ["@expo/xcpretty@4.4.7", "", { "dependencies": { "@babel/code-frame": "^7.20.0", "chalk": "^4.1.0", "js-yaml": "^4.1.0" }, "bin": { "excpretty": "build/cli.js" } }, "sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg=="],
+
+    "@framework/llm": ["@framework/llm@file:../packages/llm", { "devDependencies": { "@types/bun": "1.3.12", "typescript": "6.0.3" } }],
 
     "@hey-api/codegen-core": ["@hey-api/codegen-core@0.8.2", "", { "dependencies": { "@hey-api/types": "0.1.4", "ansi-colors": "4.1.3", "c12": "3.3.4", "color-support": "1.1.3" } }, "sha512-R2NMf3wq97rh1mjz33WJQU8svz3F0RYUjvx/QzXucjpSqQ3O5huTdDjErG4fMxSr1X+X56NuDrqtGfHmo1TRUQ=="],
 
@@ -1134,6 +1137,8 @@
 
     "@expo/ws-tunnel/ws": ["ws@8.23.4", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw=="],
 
+    "@framework/llm/@types/bun": ["@types/bun@1.3.12", "", { "dependencies": { "bun-types": "1.3.12" } }, "sha512-DBv81elK+/VSwXHDlnH3Qduw+KxkTIWi7TXkAeh24zpi5l0B2kUg9Ga3tb4nJaPcOFswflgi/yAvMVBPrxMB+A=="],
+
     "@react-native/babel-preset/@react-native/babel-plugin-codegen": ["@react-native/babel-plugin-codegen@0.89.1", "", { "dependencies": { "@babel/traverse": "^7.29.10", "@react-native/codegen": "0.89.1" } }, "sha512-35x6vUrZ2auj2mYh0FU6TOY/efxg8CNMsafP2DxMaDCjKezuV8GSkhmxk8TNi1w6ZMSxUF/lu+BID0XNPykkSg=="],
 
     "@react-native/babel-preset/flow-parser": ["flow-parser@0.336.0", "", { "dependencies": { "flow-estree": "0.336.0" } }, "sha512-O8QvQf/B3rBF+eagcc9/WMAjfJoaKckdgSd8PT/qvMIIe4ZjVKrSqV5SDnRFAKY0VrE8r5C4ADYgvYhmwkWADA=="],
@@ -1233,6 +1238,8 @@
     "@expo/metro-config/flow-parser/flow-estree": ["flow-estree@0.340.0", "", {}, "sha512-LpYdzPWHsfDAc5nNmVrUPLo8UedFkJqogIxNyVO19tG7qBhvNwjs+Oo4TfWB+2Qa4arFevu3vdbxR5tfWps53g=="],
 
     "@expo/metro/metro-source-map/ob1": ["ob1@0.88.2", "", { "dependencies": { "flow-enums-runtime": "^0.0.6" } }, "sha512-fJTrdLyxHICn3qSI6ozl1fiMueJt7/JEju1tgTMLKi6ulPYZfKICa7xclUge+jDtMJosJ5wiGYBW7D52WjDCsg=="],
+
+    "@framework/llm/@types/bun/bun-types": ["bun-types@1.3.12", "", { "dependencies": { "@types/node": "*" } }, "sha512-HqOLj5PoFajAQciOMRiIZGNoKxDJSr6qigAttOX40vJuSp6DN/CxWp9s3C1Xwm4oH7ybueITwiaOcWXoYVoRkA=="],
 
     "@react-native/babel-preset/@react-native/babel-plugin-codegen/@react-native/codegen": ["@react-native/codegen@0.89.1", "", { "dependencies": { "@babel/core": "^7.25.2", "@babel/parser": "^7.29.9", "flow-parser": "0.336.0", "invariant": "^2.2.4", "nullthrows": "^1.1.1", "tinyglobby": "^0.2.15", "yargs": "^17.6.2" } }, "sha512-nzh/qzrnvul7fX0SvkoquZPgeyQ41MXjGE+wqoysqZxwSBJFNItdjMK1aDkFfpVjB9ejKxHqmvswt+830j7nLg=="],
 

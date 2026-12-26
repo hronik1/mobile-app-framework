@@ -8,7 +8,7 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["backend"]
+members = ["backend", "packages/framework-core"]
 
 [tool.typos.files]
 extend-exclude = [

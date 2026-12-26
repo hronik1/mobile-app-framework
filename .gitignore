@@ -8,3 +8,5 @@ backend/app/frontend/
 /playwright/.cache/
 .env
 verify-out/
+__pycache__/
+*.pyc

@@ -1,4 +1,3 @@
-from app.outbox.publish import publish
-from app.outbox.registry import Event, event_type, handler, schedule
+from framework_core.outbox import Event, event_type, handler, publish, schedule
 
 __all__ = ["Event", "event_type", "handler", "publish", "schedule"]

@@ -43,6 +43,8 @@ ENV PATH="/app/.venv/bin:$PATH"
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    --mount=type=bind,source=backend/pyproject.toml,target=backend/pyproject.toml \
+    --mount=type=bind,source=packages/framework-core,target=packages/framework-core \
     uv sync --frozen --no-install-workspace --package app
 
 COPY ./backend/scripts /app/backend/scripts
@@ -50,6 +52,8 @@ COPY ./backend/scripts /app/backend/scripts
 COPY ./backend/pyproject.toml ./backend/alembic.ini ./backend/extensions.txt /app/backend/
 
 COPY ./backend/app /app/backend/app
+
+COPY ./packages/framework-core /app/packages/framework-core
 
 COPY --from=frontend-build /app/backend/app/frontend /app/backend/app/frontend
 
