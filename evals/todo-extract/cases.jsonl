@@ -1,4 +1,4 @@
-{"input": "remind me to call mom", "expected": {"title": "call mom", "due": null}}
+{"input": "remind me to water the ferns", "expected": {"title": "water the ferns", "due": null}}
 {"input": "please call the dentist on tuesday", "expected": {"title": "call the dentist", "due": "tue"}}
 {"input": "don't forget to call grandma saturday at 3pm", "expected": {"title": "call grandma", "due": "sat 15:00"}}
 {"input": "i need to call the bank tomorrow at 7pm", "expected": {"title": "call the bank", "due": "tue 19:00"}}

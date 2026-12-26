@@ -142,3 +142,16 @@ describe("scorers", () => {
 		expect(injectionChecks.schema?.("nope", row)).toBe(0);
 	});
 });
+describe("prompt leakage", () => {
+	for (const task of ["todo-extract", "injection"]) {
+		test(`${task} prompt contains no eval case input verbatim`, () => {
+			const prompt = readFileSync(join(ROOT, "evals", task, "prompt.ts"), "utf8").toLowerCase();
+			const inputs = readFileSync(join(ROOT, "evals", task, "cases.jsonl"), "utf8")
+				.split("\n")
+				.filter((line) => line.trim().length > 0)
+				.map((line) => (JSON.parse(line) as { input: string }).input.toLowerCase());
+			expect(inputs.length).toBeGreaterThan(0);
+			expect(inputs.filter((input) => prompt.includes(input))).toEqual([]);
+		});
+	}
+});
