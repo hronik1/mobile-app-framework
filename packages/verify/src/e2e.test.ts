@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { outboxQuery, parseAppResult, serverSpanSeen, temporalSmokeEnabled } from "./e2e";
+import { outboxQuery, parseAppResult, psqlArgs, serverSpanSeen, temporalSmokeEnabled } from "./e2e";
 
 const ITEM = "666bd75a-844b-4a74-955c-0be132b9b510";
 const TRACE = "266d89c5c13892308387d652f18c5fc7";
@@ -44,5 +44,13 @@ describe("./verify e2e", () => {
 	test("builds the outbox query only for a uuid item id", () => {
 		expect(outboxQuery(ITEM)).toContain(`payload->>'item_id' = '${ITEM}'`);
 		expect(() => outboxQuery("' OR true --")).toThrow();
+	});
+	test("passes POSTGRES_USER and POSTGRES_DB from stack env to psql", () => {
+		const args = psqlArgs({ POSTGRES_USER: "custom_owner", POSTGRES_DB: "custom_db" }, "SELECT 1");
+		expect(args).toEqual(["exec", "-T", "db", "psql", "-U", "custom_owner", "-d", "custom_db", "-tAc", "SELECT 1"]);
+		expect(args).not.toContain("postgres");
+		expect(args).not.toContain("app");
+		expect(() => psqlArgs({ POSTGRES_DB: "custom_db" }, "SELECT 1")).toThrow("POSTGRES_USER and POSTGRES_DB");
+		expect(() => psqlArgs({ POSTGRES_USER: "custom_owner" }, "SELECT 1")).toThrow("POSTGRES_USER and POSTGRES_DB");
 	});
 });

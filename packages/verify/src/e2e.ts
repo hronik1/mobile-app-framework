@@ -46,6 +46,13 @@ export function outboxQuery(itemId: string): string {
 	return `SELECT count(*) FROM outbox WHERE type = 'item.created' AND payload->>'item_id' = '${itemId}'`;
 }
 
+export function psqlArgs(env: Record<string, string>, sql: string): string[] {
+	const user = env.POSTGRES_USER;
+	const database = env.POSTGRES_DB;
+	if (!user || !database) throw new SetupError("POSTGRES_USER and POSTGRES_DB must be set in .env.example");
+	return ["exec", "-T", "db", "psql", "-U", user, "-d", database, "-tAc", sql];
+}
+
 const TEMPORAL_SMOKE = `
 import asyncio, uuid
 from temporalio.client import Client
@@ -114,18 +121,12 @@ async function maestroFlow(ctx: LayerContext, stack: Stack, title: string): Prom
 	);
 	if (result.code !== 0) return `the Maestro flow failed, see ${ctx.log}`;
 	const literal = title.replaceAll("'", "''");
-	const rows = await stack.compose([
-		"exec",
-		"-T",
-		"db",
-		"psql",
-		"-U",
-		"postgres",
-		"-d",
-		"app",
-		"-tAc",
-		`SELECT i.id, coalesce(o.traceparent, '') FROM item i LEFT JOIN outbox o ON o.payload->>'item_id' = i.id::text AND o.type = 'item.created' WHERE i.title = '${literal}' ORDER BY i.created_at DESC LIMIT 1`,
-	]);
+	const rows = await stack.compose(
+		psqlArgs(
+			stack.env,
+			`SELECT i.id, coalesce(o.traceparent, '') FROM item i LEFT JOIN outbox o ON o.payload->>'item_id' = i.id::text AND o.type = 'item.created' WHERE i.title = '${literal}' ORDER BY i.created_at DESC LIMIT 1`,
+		),
+	);
 	const [itemId = "", traceparent = ""] = rows.out.trim().split("|");
 	return parseAppResult(JSON.stringify({ title, itemId, traceId: traceparent.split("-")[1] ?? "" }), "maestro");
 }
@@ -171,7 +172,7 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 					: `the generated client read ${JSON.stringify(read.data?.title ?? null)} for item ${flow.itemId}, the app created ${JSON.stringify(flow.title)}`,
 		});
 
-		const rows = await stack.compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "app", "-tAc", outboxQuery(flow.itemId)]);
+		const rows = await stack.compose(psqlArgs(stack.env, outboxQuery(flow.itemId)));
 		const count = Number(rows.out.trim());
 		checks.push({
 			name: "outbox",
