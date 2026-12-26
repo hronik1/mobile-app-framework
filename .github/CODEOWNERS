@@ -1,3 +1,4 @@
+.github/CODEOWNERS @hronik1
 .github/workflows/ @hronik1
 .pre-commit-config.yaml @hronik1
 RULES.md @hronik1
