@@ -105,12 +105,13 @@ function combine(outcomes: Outcome[]): Outcome {
 export async function scaffold(ctx: LayerContext): Promise<Outcome> {
 	const parent = mkdtempSync(join(tmpdir(), "verify-scaffold-"));
 	const worktree = join(parent, "tree");
-	const stack = new Stack(worktree, "scaffold", ctx.log);
+	let stack: Stack | undefined;
 	let added = false;
 	try {
 		const create = await run(["git", "worktree", "add", "--detach", worktree, "HEAD"], { cwd: ctx.root, log: ctx.log });
 		if (create.code !== 0) throw new SetupError(`git worktree add failed, see ${ctx.log}`);
 		added = true;
+		stack = new Stack(worktree, "scaffold", ctx.log);
 		linkDependencies(ctx.root, worktree);
 		await stack.up(["db"]);
 		await stack.must(["run", "--rm", "--no-deps", "provision"], "provision");
@@ -149,7 +150,7 @@ export async function scaffold(ctx: LayerContext): Promise<Outcome> {
 		if (result.kind === "pass") return { ...result, passed: result.passed + 2, total: result.total + 2 };
 		return result;
 	} finally {
-		await stack.down();
+		if (stack) await stack.down();
 		if (added) {
 			await run(["git", "worktree", "remove", "--force", worktree], { cwd: ctx.root, log: ctx.log });
 		}
