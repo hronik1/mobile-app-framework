@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("scaffold_answers", ROOT / "scripts" / "scaffold-answers.py")
+if spec is None or spec.loader is None:
+    raise SystemExit("feature: cannot load scripts/scaffold-answers.py")
+scaffold = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scaffold)
+
+OFF = {"web": "false"}
+
+
+def fail(message: str) -> int:
+    print(f"feature: {message}", file=sys.stderr)
+    return 1
+
+
+def toggleable() -> list[str]:
+    return [key for key, choices in scaffold.FEATURES.items() if "none" in choices or key in OFF]
+
+
+def target_value(feature: str, enable: bool) -> str:
+    choices = scaffold.FEATURES[feature]
+    if not enable:
+        return OFF.get(feature, "none")
+    if feature == "web":
+        return "true"
+    defaults = {
+        "async": "outbox",
+        "search": "postgres",
+        "cache": "in-process",
+        "flags": "flagd",
+        "observability": "otlp",
+        "llm": "llama.rn",
+        "push": "expo",
+        "realtime": "postgres",
+    }
+    value = defaults.get(feature)
+    if value is None or value not in choices:
+        raise scaffold.ScaffoldError(f"no enabled value for {feature}")
+    return value
+
+
+def copier() -> list[str]:
+    if shutil.which("copier"):
+        return ["copier"]
+    if shutil.which("uvx"):
+        return ["uvx", "--from", "copier", "copier"]
+    raise scaffold.ScaffoldError("copier not found; install it or install uv so uvx can run it")
+
+
+def main(argv: list[str]) -> int:
+    enable = Path(sys.argv[0]).name != "disable-feature"
+    action = "enable" if enable else "disable"
+    names = toggleable()
+    if len(argv) != 1 or argv[0] not in names:
+        given = argv[0] if argv else ""
+        print(f"{action}-feature: unknown feature {given!r}", file=sys.stderr)
+        print("available features: " + ", ".join(names), file=sys.stderr)
+        return 2
+    feature = argv[0]
+    try:
+        answers = scaffold.load_answers()
+        value = target_value(feature, enable)
+        current = scaffold.feature_value(answers, feature)
+        if current == value:
+            print(f"{action}-feature: {feature} is already {value}")
+            return 0
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=ROOT, check=True, capture_output=True, text=True
+        ).stdout
+        if dirty.strip():
+            return fail("the git tree has uncommitted changes; commit or stash them before copier update")
+        command = [
+            *copier(),
+            "update",
+            "--trust",
+            "--defaults",
+            "--vcs-ref=:current:",
+            "--data",
+            f"{feature}={value}",
+        ]
+        result = subprocess.run(command, cwd=ROOT)
+        if result.returncode != 0:
+            return fail(f"copier update failed with exit code {result.returncode}")
+        updated = scaffold.load_answers()
+        recorded = scaffold.feature_value(updated, feature)
+        if recorded != value:
+            return fail(f".copier-answers.yml has {feature}={recorded}, expected {value}")
+    except scaffold.ScaffoldError as error:
+        return fail(str(error))
+    except subprocess.CalledProcessError as error:
+        return fail(f"git status failed with exit code {error.returncode}")
+    print(f"{action}-feature: {feature}={value}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLACEHOLDER = "changethis"
+SECRET_LINE = re.compile(r"^([A-Z0-9_]*(?:SECRET_KEY|PASSWORD))=(.*)$")
+
+
+def fail(message: str) -> int:
+    print(f"init-env: {message}", file=sys.stderr)
+    return 1
+
+
+def project_name() -> str | None:
+    answers = ROOT / ".copier-answers.yml"
+    if not answers.is_file():
+        return None
+    for line in answers.read_text().splitlines():
+        match = re.fullmatch(r"project_name:\s*(.+?)\s*", line)
+        if match:
+            value = match.group(1)
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            return value
+    return None
+
+
+def render() -> str:
+    example = ROOT / ".env.example"
+    if not example.is_file():
+        raise FileNotFoundError(".env.example not found")
+    name = project_name()
+    lines = []
+    replaced = 0
+    for line in example.read_text().splitlines():
+        match = SECRET_LINE.match(line)
+        if match and match.group(2).strip("\"'") == PLACEHOLDER:
+            line = f"{match.group(1)}={secrets.token_urlsafe(32)}"
+            replaced += 1
+        elif name is not None and line.startswith("PROJECT_NAME="):
+            line = f'PROJECT_NAME="{name}"'
+        lines.append(line)
+    if replaced == 0:
+        raise ValueError(".env.example has no changethis secret to replace")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str]) -> int:
+    force = False
+    for arg in argv:
+        if arg == "--force":
+            force = True
+        else:
+            return fail(f"unknown argument {arg}; usage: scripts/init-env [--force]")
+    target = ROOT / ".env"
+    if target.exists() and not force:
+        print("init-env: .env already exists; leaving it unchanged (pass --force to regenerate)")
+        return 0
+    try:
+        content = render()
+    except (FileNotFoundError, ValueError) as error:
+        return fail(str(error))
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(content)
+    os.chmod(target, 0o600)
+    print("init-env: wrote .env with fresh secrets")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
