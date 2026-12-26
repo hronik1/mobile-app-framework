@@ -102,6 +102,13 @@ repos:
         files: ^(packages/verify/|ops/verify/|verify$|framework\.yml$|\.tool-versions$)
         pass_filenames: false
 
+      - id: knip
+        name: knip unused code in verify and tokens
+        entry: bunx knip -W packages/verify -W packages/tokens
+        language: unsupported
+        files: ^(packages/(verify|tokens)/|package\.json$|bun\.lock$)
+        pass_filenames: false
+
       - id: design-tokens
         name: design token outputs, contrast, and types
         entry: bash -c 'cd packages/tokens && bun test src && bunx tsc --noEmit -p .'

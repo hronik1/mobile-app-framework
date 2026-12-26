@@ -1,7 +1,7 @@
 import type { Run } from "./proc";
 import { run } from "./proc";
 
-export const EXPECTED_WORKERS = 2;
+const EXPECTED_WORKERS = 2;
 
 export type WorkerState = { id: string; running: boolean; restarts: number; startedAt: string };
 
