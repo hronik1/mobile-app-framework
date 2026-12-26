@@ -1,1 +1,1 @@
-export * from "@framework/llm"
+export * from "../../../packages/llm/src/index"

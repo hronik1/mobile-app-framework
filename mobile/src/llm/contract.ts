@@ -1,1 +1,1 @@
-export * from "@framework/llm/contract"
+export * from "../../../packages/llm/src/contract"
