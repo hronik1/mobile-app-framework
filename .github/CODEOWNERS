@@ -1,0 +1,16 @@
+.github/workflows/ @hronik1
+.pre-commit-config.yaml @hronik1
+RULES.md @hronik1
+.gitattributes @hronik1
+.tool-versions @hronik1
+/verify @hronik1
+ops/verify/ @hronik1
+packages/verify/ @hronik1
+scripts/check-*.py @hronik1
+scripts/check-client-freshness.sh @hronik1
+scripts/pr-size.sh @hronik1
+frontend/biome.json @hronik1
+frontend/tsconfig.json @hronik1
+mobile/tsconfig.json @hronik1
+backend/pyproject.toml @hronik1
+/infra/ @hronik1

@@ -45,7 +45,7 @@ function catalogModel(id: string, env: Record<string, string | undefined> = proc
 	};
 }
 
-export function modelCacheDir(env: Record<string, string | undefined> = process.env): string {
+function modelCacheDir(env: Record<string, string | undefined> = process.env): string {
 	return env.MAF_MODEL_CACHE_DIR ?? join(homedir(), ".cache", "maf-models");
 }
 

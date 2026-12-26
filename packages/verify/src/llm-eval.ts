@@ -7,9 +7,10 @@ import { findServerBinary, LlamaCppHostLLM, serverBinary } from "./llama-cpp-hos
 import { EVAL_MODEL_ID, type ResolvedModel, resolveModel } from "./model-cache";
 import { run } from "./proc";
 import type { Outcome } from "./result";
-export const EVAL_TASKS = ["todo-extract", "injection"];
-export const EVAL_SEED = 1;
-export const REGRESSION_TOLERANCE = 0.02;
+
+const EVAL_TASKS = ["todo-extract", "injection"];
+const EVAL_SEED = 1;
+const REGRESSION_TOLERANCE = 0.02;
 const MAX_TOKENS = 160;
 type Row = { input: string; expected: unknown };
 type Task = {
@@ -30,7 +31,7 @@ export type CheckResult = {
 	baseline: number;
 	status: "ok" | "below bar" | "regression";
 };
-export type TaskResult = {
+type TaskResult = {
 	task: string;
 	cases: number;
 	passRate: number;
@@ -184,7 +185,7 @@ export function formatEval(report: EvalReport): string {
 	}
 	return lines.join("\n");
 }
-export function markdownReport(report: EvalReport): string {
+function markdownReport(report: EvalReport): string {
 	const lines = [
 		`# llm-eval ${report.model}`,
 		"",

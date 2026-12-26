@@ -35,7 +35,7 @@ function decode(byte: number): number {
 	return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-export function relativeLuminance(hex: string): number {
+function relativeLuminance(hex: string): number {
 	const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
 	if (!match) throw new Error(`expected an opaque #rrggbb color, got ${hex}`);
 	const [r, g, b] = [match[1], match[2], match[3]].map((part) => decode(Number.parseInt(part ?? "", 16)));

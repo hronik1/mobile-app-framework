@@ -13,5 +13,8 @@
     "email:dev": "bun run --filter emails dev",
     "email:export": "bun run --filter emails export",
     "tokens:generate": "bun packages/tokens/src/generate.ts"
+  },
+  "devDependencies": {
+    "knip": "6.58.0"
   }
 }
