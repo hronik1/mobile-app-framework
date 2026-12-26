@@ -14,7 +14,7 @@ repos:
             (?x)^(
                 frontend/src/client/.*|
                 mobile/src/client/.*|
-                ops/verify/contracts/*/client/.*|
+                ops/verify/contracts/[^/]+/client/.*|
                 backend/app/email-templates/.*
             )$
       - id: trailing-whitespace

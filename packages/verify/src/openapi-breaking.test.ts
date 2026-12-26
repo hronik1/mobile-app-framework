@@ -80,6 +80,38 @@ function props(s: Json, name: string): Json {
 	return schema(s, name).properties as Json;
 }
 
+function mutualSchemas(): Json {
+	return {
+		A: { type: "object", properties: { b: { $ref: "#/components/schemas/B" } } },
+		B: { type: "object", properties: { a: { $ref: "#/components/schemas/A" }, label: { type: "string" } } },
+	};
+}
+
+function recursiveSpec(schemas?: Json): Json {
+	const root = schemas === undefined ? "Node" : "A";
+	return {
+		openapi: "3.1.0",
+		paths: {
+			"/nodes/": {
+				get: { responses: { "200": { content: { "application/json": { schema: { $ref: "#/components/schemas/" + root } } } } } },
+			},
+		},
+		components: {
+			schemas: schemas ?? {
+				Node: {
+					type: "object",
+					properties: { label: { type: "string" }, children: { type: "array", items: { $ref: "#/components/schemas/Node" } } },
+				},
+			},
+		},
+	};
+}
+
+function propsOf(s: Json, name: string): Json {
+	const schemas = (s.components as Json).schemas as Json;
+	return (schemas[name] as Json).properties as Json;
+}
+
 describe("findBreakingChanges", () => {
 	test("an identical spec has no breaking changes", () => {
 		expect(findBreakingChanges(spec(), spec())).toEqual([]);
@@ -252,6 +284,30 @@ describe("findBreakingChanges", () => {
 			"GET /items/ 200 response.data[].title: response became nullable",
 			"POST /items/ 200 response.id: response became nullable",
 			"POST /items/ 200 response.title: response became nullable",
+		]);
+	});
+
+	test("a self-referential schema compared against itself terminates with no breaking changes", () => {
+		const tree = recursiveSpec();
+		expect(findBreakingChanges(tree, tree)).toEqual([]);
+	});
+
+	test("mutually recursive schemas compared against themselves terminate with no breaking changes", () => {
+		const mutual = recursiveSpec(mutualSchemas());
+		expect(findBreakingChanges(mutual, mutual)).toEqual([]);
+	});
+
+	test("removing a property inside a self-referential response schema is breaking", () => {
+		const next = recursiveSpec();
+		delete propsOf(next, "Node").label;
+		expect(findBreakingChanges(recursiveSpec(), next)).toEqual(["GET /nodes/ 200 response: removed response property 'label'"]);
+	});
+
+	test("removing a property inside a mutually recursive response schema is breaking", () => {
+		const next = recursiveSpec(mutualSchemas());
+		delete propsOf(next, "B").label;
+		expect(findBreakingChanges(recursiveSpec(mutualSchemas()), next)).toEqual([
+			"GET /nodes/ 200 response.b: removed response property 'label'",
 		]);
 	});
 });

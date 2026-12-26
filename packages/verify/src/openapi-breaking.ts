@@ -57,6 +57,12 @@ function variantOf(s: Shape, type: string): Json {
 	return s.variants.find((variant) => variant.type === type || (type === "object" && isObject(variant.properties))) ?? {};
 }
 
+type Seen = WeakMap<Json, Map<Json, Set<Direction>>>;
+
+function resolvedVariant(s: Shape): Json {
+	return s.variants.find((variant) => variant.type !== "null") ?? s.variants[0] ?? {};
+}
+
 type Direction = "request" | "response";
 
 function compareSchema(
@@ -67,13 +73,38 @@ function compareSchema(
 	where: string,
 	direction: Direction,
 	out: string[],
-	seen: Set<string>,
+	seen: Seen,
 ): void {
-	const key = `${direction} ${where}`;
-	if (seen.has(key)) return;
-	seen.add(key);
 	const before = shape(oldSpec, oldSchema);
 	const after = shape(newSpec, newSchema);
+	const oldNode = resolvedVariant(before);
+	const newNode = resolvedVariant(after);
+	let partners = seen.get(oldNode);
+	if (partners === undefined) {
+		partners = new Map();
+		seen.set(oldNode, partners);
+	}
+	const directions = partners.get(newNode) ?? new Set<Direction>();
+	if (directions.has(direction)) return;
+	directions.add(direction);
+	partners.set(newNode, directions);
+	try {
+		compareResolved(oldSpec, newSpec, before, after, where, direction, out, seen);
+	} finally {
+		directions.delete(direction);
+	}
+}
+
+function compareResolved(
+	oldSpec: Json,
+	newSpec: Json,
+	before: Shape,
+	after: Shape,
+	where: string,
+	direction: Direction,
+	out: string[],
+	seen: Seen,
+): void {
 	if (direction === "request") {
 		const rejected = [...before.types].filter((type) => after.types.size > 0 && !after.types.has(type));
 		if (rejected.length > 0) out.push(`${where}: request type narrowed from ${names(before.types)} to ${names(after.types)}`);
@@ -138,7 +169,7 @@ export function findBreakingChanges(oldSpec: unknown, newSpec: unknown): string[
 	const before = object(oldSpec);
 	const after = object(newSpec);
 	const out: string[] = [];
-	const seen = new Set<string>();
+	const seen: Seen = new WeakMap();
 	const newPaths = object(after.paths);
 	for (const [path, oldItemRaw] of Object.entries(object(before.paths))) {
 		const oldItem = resolve(before, oldItemRaw);
