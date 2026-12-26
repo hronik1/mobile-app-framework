@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { outboxQuery, parseAppResult, psqlArgs, serverSpanSeen, temporalSmokeEnabled } from "./e2e";
+import { outboxQuery, parseAppResult, psqlArgs, senderTraceId, serverSpanSeen, temporalSmokeEnabled } from "./e2e";
 
 const ITEM = "666bd75a-844b-4a74-955c-0be132b9b510";
 const TRACE = "266d89c5c13892308387d652f18c5fc7";
@@ -52,5 +52,25 @@ describe("./verify e2e", () => {
 		expect(args).not.toContain("app");
 		expect(() => psqlArgs({ POSTGRES_DB: "custom_db" }, "SELECT 1")).toThrow("POSTGRES_USER and POSTGRES_DB");
 		expect(() => psqlArgs({ POSTGRES_USER: "custom_owner" }, "SELECT 1")).toThrow("POSTGRES_USER and POSTGRES_DB");
+	});
+
+	test("reads the sender trace id from the last-trace-id element of the Maestro hierarchy", () => {
+		const hierarchy = JSON.stringify({
+			attributes: {},
+			children: [
+				{ attributes: { "resource-id": "item-title-input", text: "e2e item" }, children: [] },
+				{ attributes: { "resource-id": "com.example.app:id/last-trace-id", text: TRACE }, children: [] },
+			],
+		});
+		expect(senderTraceId("Running on emulator\n" + hierarchy)).toBe(TRACE);
+		expect(
+			senderTraceId(JSON.stringify({ attributes: { accessibilityText: "last-trace-id" }, children: [{ attributes: { text: TRACE } }] })),
+		).toBe(TRACE);
+	});
+
+	test("returns no sender trace id when the screen shows none, even if the outbox stored one", () => {
+		const hierarchy = JSON.stringify({ attributes: {}, children: [{ attributes: { "resource-id": "items-list", text: TRACE } }] });
+		expect(senderTraceId(hierarchy)).toBeUndefined();
+		expect(senderTraceId("no device connected")).toBeUndefined();
 	});
 });
