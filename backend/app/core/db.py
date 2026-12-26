@@ -6,7 +6,11 @@ from app.resources.user.models import User
 from app.resources.user.schemas import UserCreate
 
 engine = create_engine(
-    str(settings.DATABASE_URL), pool_pre_ping=True, hide_parameters=True
+    str(settings.DATABASE_URL),
+    pool_pre_ping=True,
+    hide_parameters=True,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
 )
 
 

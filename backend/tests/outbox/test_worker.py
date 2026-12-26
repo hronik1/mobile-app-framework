@@ -174,3 +174,29 @@ def test_worker_entrypoint_stops_on_sigterm(worker_engine: Engine) -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_worker_stops_claiming_after_stop_and_finishes_the_current_batch(
+    worker_engine: Engine,
+) -> None:
+    owner = owner_id(worker_engine)
+    started = threading.Event()
+    release = threading.Event()
+
+    @handler("slow.drain")
+    def slow(event: Event, session: Session) -> None:
+        started.set()
+        assert release.wait(10)
+        add_item(session, owner, str(event.id))
+
+    current = publish_row(worker_engine, "slow.drain")
+    running = RunningWorker(worker_engine, concurrency=1)
+    with running:
+        assert started.wait(10)
+        running.worker.stop()
+        later = publish_row(worker_engine, "slow.drain")
+        release.set()
+    assert not running.thread.is_alive()
+    assert status_of(worker_engine, current) == "done"
+    assert item_titles(worker_engine) == [str(current)]
+    assert status_of(worker_engine, later) == "pending"
