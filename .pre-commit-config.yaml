@@ -104,7 +104,7 @@ repos:
 
       - id: knip
         name: knip unused code in verify and tokens
-        entry: bunx knip -W packages/verify -W packages/tokens
+        entry: bunx --bun knip -W packages/verify -W packages/tokens
         language: unsupported
         files: ^(packages/(verify|tokens)/|package\.json$|bun\.lock$)
         pass_filenames: false
