@@ -30,14 +30,16 @@ def render_routes(spec: ResourceSpec) -> str:
     lines.append(")")
     lines.append(f"from app.resources.{me}.service import {name}Service")
     if spec.many_to_many or spec.nests:
-        lines.append(f"from app.resources.{me}.service import to_public")
+        lines.append(
+            f"from app.resources.{me}.service import to_public as {me}_to_public"
+        )
     lines.append("from app.schemas import Message")
     lines.append("")
     lines.append(f'router = APIRouter(prefix="/{plural(me)}", tags=["{plural(me)}"])')
     lines.append("")
     lines.append("")
     convert = (
-        "to_public"
+        f"{me}_to_public"
         if (spec.many_to_many or spec.nests)
         else f"{name}Public.model_validate"
     )
@@ -70,7 +72,9 @@ def render_routes(spec: ResourceSpec) -> str:
     lines.append(") -> Any:")
     lines.append(f"    row = {name}Service(session).create({me}_in, current_user)")
     lines.append(
-        f"    return {convert}(row)" if convert == "to_public" else "    return row"
+        f"    return {convert}(row)"
+        if convert == f"{me}_to_public"
+        else "    return row"
     )
     lines.append("")
     lines.append("")
@@ -82,7 +86,9 @@ def render_routes(spec: ResourceSpec) -> str:
     lines.append(") -> Any:")
     lines.append(f"    row = {name}Service(session).update(id, {me}_in, current_user)")
     lines.append(
-        f"    return {convert}(row)" if convert == "to_public" else "    return row"
+        f"    return {convert}(row)"
+        if convert == f"{me}_to_public"
+        else "    return row"
     )
     lines.append("")
     for o in spec.many_to_many:
@@ -134,7 +140,7 @@ def log_{me}_created(event: Event, _session: Session) -> None:
 def parent_child_route(parent: str, spec: ResourceSpec) -> str:
     me = snake(spec.name)
     convert = (
-        "to_public"
+        f"{me}_to_public"
         if spec.many_to_many or spec.nests
         else f"{spec.name}Public.model_validate"
     )
