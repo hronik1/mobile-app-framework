@@ -102,13 +102,17 @@ async function withoutFailedRequests(drill: Drill, during: () => Promise<void>):
 			await Bun.sleep(100);
 		}
 	})();
+	let stepError: unknown;
 	try {
 		await during();
+	} catch (error) {
+		stepError = error;
 	} finally {
 		done = true;
 		await traffic;
 	}
 	console.log(`        ${sent} requests during the step, ${failures.length} failed`);
+	if (stepError !== undefined) throw stepError;
 	if (failures.length > 0) throw new Error(`${failures.length}/${sent} requests failed: ${failures.slice(0, 5).join(", ")}`);
 }
 
@@ -257,10 +261,13 @@ async function upgrade(drill: Drill, digest: string): Promise<void> {
 async function rollback(drill: Drill, good: string, broken: string): Promise<void> {
 	await withoutFailedRequests(drill, async () => {
 		await sync(drill, broken);
-		await waitFor("a running, unready canary pod on the broken digest", 180, async () => {
+		await waitFor("the broken canary to stall unready or be promoted", 180, async () => {
 			const canary = (await apiPods(drill.cluster)).filter((pod) => runsDigest(pod, broken));
 			const stuck = canary.some((pod) => pod.status.containerStatuses?.some((c) => c.state.running && !c.ready));
-			return stuck ? undefined : `${canary.length} canary pods`;
+			if (stuck || canary.length === 0) return stuck ? undefined : `${canary.length} canary pods`;
+			const current = (await get<Rollout>(drill.cluster, ["rollout", "api", "-n", NS])).status;
+			const promoted = current?.phase === "Healthy" || current?.currentPodHash === current?.stableRS;
+			return promoted ? undefined : `${canary.length} canary pods, not promoted yet`;
 		});
 		await Bun.sleep(10_000);
 		const rollout = await get<Rollout>(drill.cluster, ["rollout", "api", "-n", NS]);
