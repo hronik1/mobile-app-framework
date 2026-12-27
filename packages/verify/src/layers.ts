@@ -32,7 +32,7 @@ const BACKEND_MEMORY_MB = 2048;
 const API_MEMORY_MB = 1024;
 const MIGRATIONS_MEMORY_MB = 1024;
 const BROWSER_MEMORY_MB = 2048;
-const DEPLOY_MEMORY_MB = 1024;
+const DEPLOY_MEMORY_MB = 6144;
 
 export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },

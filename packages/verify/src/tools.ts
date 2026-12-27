@@ -45,7 +45,7 @@ export async function ensureTools(root: string, log: string, names: string[]): P
 	const dir = `${root}/verify-out/tools/linux-${cpu}`;
 	mkdirSync(dir, { recursive: true });
 	for (const name of names) {
-		const asset = PINNED[name]?.[cpu];
+		const asset = PINNED[name]?.[cpu] ?? PINNED[name]?.any;
 		if (!asset) throw new SetupError(`no pinned ${name} for ${cpu}`);
 		const target = `${dir}/${name}`;
 		const stamp = `${dir}/${name}.sha256`;

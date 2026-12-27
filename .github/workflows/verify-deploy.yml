@@ -1,0 +1,42 @@
+name: verify-deploy
+
+on:
+  pull_request:
+    paths:
+      - ops/deploy/**
+      - backend/Dockerfile
+      - packages/verify/src/deploy*.ts
+      - packages/verify/src/tools.ts
+      - packages/verify/deploy-pins.json
+      - .github/workflows/verify-deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun ci
+      - run: ./verify deploy --json
+      - name: Upload verify-out
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: verify-out-deploy
+          path: |
+            verify-out/deploy.log
+            verify-out/deploy.json
+          retention-days: 14

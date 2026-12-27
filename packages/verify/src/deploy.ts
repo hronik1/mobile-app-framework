@@ -10,6 +10,7 @@ import {
 	serviceLinkProblems,
 	waveProblems,
 } from "./deploy-checks";
+import { drill } from "./deploy-drill";
 import { SetupError } from "./errors";
 import type { LayerContext } from "./layers";
 import { run } from "./proc";
@@ -109,6 +110,9 @@ export async function deploy(ctx: LayerContext): Promise<Outcome> {
 		else failures.push(...problems.map((problem) => `${check.name}: ${problem}`));
 	}
 	if (failures.length > 0) return { kind: "fail", passed, total: checks.length, failures };
-	if (!ctx.static) return { kind: "setup", reason: "the k3d drill is not built yet, pass --static" };
-	return { kind: "pass", passed, total: checks.length, unit: "static checks" };
+	if (ctx.static) return { kind: "pass", passed, total: checks.length, unit: "static checks" };
+	const live = await drill(ctx);
+	const total = checks.length + live.total;
+	if (live.failures.length > 0) return { kind: "fail", passed: passed + live.passed, total, failures: live.failures };
+	return { kind: "pass", passed: passed + live.passed, total, unit: "static and live checks" };
 }
