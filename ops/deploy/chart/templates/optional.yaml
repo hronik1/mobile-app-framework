@@ -1,4 +1,4 @@
-# {{- if .Values.valkey.enabled }}
+{{- if .Values.valkey.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -27,8 +27,8 @@ spec:
           ports:
             - name: valkey
               containerPort: 6379
-# {{- end }}
-# {{- if .Values.temporal.enabled }}
+{{- end }}
+{{- if .Values.temporal.enabled }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -88,11 +88,11 @@ spec:
           image: {{ include "maf.backendImage" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "-m", "app.workflow_worker"]
-          env: # {{- include "maf.secretEnv" . | nindent 12 }}
-            # {{- include "maf.commonEnv" . | nindent 12 }}
-            # {{- include "maf.poolEnv" (dict "poolSize" .Values.worker.dbPoolSize "maxOverflow" .Values.worker.dbMaxOverflow) | nindent 12 }}
-# {{- end }}
-# {{- if .Values.hpa.enabled }}
+          env: {{- include "maf.secretEnv" . | nindent 12 }}
+            {{- include "maf.commonEnv" . | nindent 12 }}
+            {{- include "maf.poolEnv" (dict "poolSize" .Values.worker.dbPoolSize "maxOverflow" .Values.worker.dbMaxOverflow) | nindent 12 }}
+{{- end }}
+{{- if .Values.hpa.enabled }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -114,4 +114,4 @@ spec:
         target:
           type: Utilization
           averageUtilization: {{ .Values.hpa.targetCPUUtilizationPercentage }}
-# {{- end }}
+{{- end }}

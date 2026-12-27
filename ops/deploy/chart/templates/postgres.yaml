@@ -1,4 +1,4 @@
-# {{- if .Values.postgres.enabled }}
+{{- if .Values.postgres.enabled }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -20,4 +20,4 @@ spec:
       owner: {{ .Values.postgres.owner | quote }}
       postInitApplicationSQL:
         - CREATE EXTENSION IF NOT EXISTS "uuid-ossp"
-# {{- end }}
+{{- end }}

@@ -81,9 +81,6 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{- define "maf.checkBudget" -}}
 {{- $apiMax := max (int .Values.api.maxReplicas) (int .Values.api.replicas) -}}
-{{- if .Values.hpa.enabled -}}
-{{- $apiMax = max $apiMax (int .Values.api.maxReplicas) -}}
-{{- end -}}
 {{- $api := mul $apiMax (int .Values.api.processes) (add (int .Values.api.dbPoolSize) (int .Values.api.dbMaxOverflow)) -}}
 {{- $worker := mul (max (int .Values.worker.maxReplicas) (int .Values.worker.replicas)) (add (int .Values.worker.dbPoolSize) (int .Values.worker.dbMaxOverflow)) -}}
 {{- $surge := mul (int .Values.api.processes) (add (int .Values.api.dbPoolSize) (int .Values.api.dbMaxOverflow)) -}}

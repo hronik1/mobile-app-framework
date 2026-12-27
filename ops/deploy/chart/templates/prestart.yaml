@@ -25,5 +25,5 @@ spec:
           image: {{ include "maf.backendImage" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["bash", "scripts/prestart.sh"]
-          env: # {{- include "maf.secretEnv" . | nindent 12 }}
-            # {{- include "maf.commonEnv" . | nindent 12 }}
+          env: {{- include "maf.secretEnv" . | nindent 12 }}
+            {{- include "maf.commonEnv" . | nindent 12 }}

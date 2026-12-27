@@ -27,7 +27,7 @@ spec:
           image: {{ include "maf.backendImage" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "-m", "app.worker"]
-          env: # {{- include "maf.secretEnv" . | nindent 12 }}
-            # {{- include "maf.commonEnv" . | nindent 12 }}
-            # {{- include "maf.poolEnv" (dict "poolSize" .Values.worker.dbPoolSize "maxOverflow" .Values.worker.dbMaxOverflow) | nindent 12 }}
-          resources: # {{- toYaml .Values.worker.resources | nindent 12 }}
+          env: {{- include "maf.secretEnv" . | nindent 12 }}
+            {{- include "maf.commonEnv" . | nindent 12 }}
+            {{- include "maf.poolEnv" (dict "poolSize" .Values.worker.dbPoolSize "maxOverflow" .Values.worker.dbMaxOverflow) | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}

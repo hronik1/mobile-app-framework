@@ -1,4 +1,4 @@
-# {{- include "maf.checkBudget" . }}
+{{- include "maf.checkBudget" . }}
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -8,9 +8,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
-  # {{- if not .Values.hpa.enabled }}
+  {{- if not .Values.hpa.enabled }}
   replicas: {{ .Values.api.replicas }}
-  # {{- end }}
+  {{- end }}
   revisionHistoryLimit: 3
   selector:
     matchLabels:
@@ -45,17 +45,17 @@ spec:
           ports:
             - name: http
               containerPort: 8000
-          env: # {{- include "maf.secretEnv" . | nindent 12 }}
-            # {{- include "maf.commonEnv" . | nindent 12 }}
-            # {{- include "maf.poolEnv" (dict "poolSize" .Values.api.dbPoolSize "maxOverflow" .Values.api.dbMaxOverflow) | nindent 12 }}
-            # {{- if .Values.flagd.enabled }}
+          env: {{- include "maf.secretEnv" . | nindent 12 }}
+            {{- include "maf.commonEnv" . | nindent 12 }}
+            {{- include "maf.poolEnv" (dict "poolSize" .Values.api.dbPoolSize "maxOverflow" .Values.api.dbMaxOverflow) | nindent 12 }}
+            {{- if .Values.flagd.enabled }}
             - name: FLAGS_PROVIDER
               value: flagd
             - name: FLAGD_HOST
               value: flagd
             - name: FLAGD_PORT
               value: "8015"
-            # {{- end }}
+            {{- end }}
           lifecycle:
             preStop:
               exec:
@@ -70,4 +70,4 @@ spec:
               path: /readyz
               port: http
             periodSeconds: 5
-          resources: # {{- toYaml .Values.api.resources | nindent 12 }}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
