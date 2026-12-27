@@ -71,9 +71,18 @@ function servedCertificate(port: number): Promise<string> {
 	});
 }
 
+export function issuedCertBase64(secret: unknown): string {
+	const data = isRecord(secret) ? secret.data : undefined;
+	const cert = isRecord(data) ? data["tls.crt"] : undefined;
+	if (typeof cert !== "string" || cert.trim() === "") {
+		throw new SetupError("secret api-tls has no tls.crt");
+	}
+	return cert;
+}
+
 async function expectIssuedCertificate(cluster: Cluster): Promise<void> {
-	const secret = await get<{ data: Record<string, string> }>(cluster, ["secret", "api-tls", "-n", NS]);
-	const issued = new X509Certificate(atob(secret.data["tls.crt"] ?? "")).fingerprint256;
+	const secret = await get<unknown>(cluster, ["secret", "api-tls", "-n", NS]);
+	const issued = new X509Certificate(atob(issuedCertBase64(secret))).fingerprint256;
 	await waitFor("Traefik to serve the cert-manager certificate", 60, async () =>
 		(await servedCertificate(cluster.httpsPort)) === issued ? undefined : "another certificate is served",
 	);
