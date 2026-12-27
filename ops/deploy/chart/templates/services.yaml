@@ -1,0 +1,20 @@
+{{- range $svc := list (dict "name" "api" "component" "api" "portName" "http" "port" 8000 "enabled" true) (dict "name" "flagd" "component" "flagd" "portName" "sync" "port" 8015 "enabled" $.Values.flagd.enabled) (dict "name" "otel-collector" "component" "otel-collector" "portName" "otlp-http" "port" 4318 "enabled" $.Values.otelCollector.enabled) (dict "name" "valkey" "component" "valkey" "portName" "valkey" "port" 6379 "enabled" $.Values.valkey.enabled) (dict "name" "temporal-frontend" "component" "temporal" "portName" "frontend" "port" 7233 "enabled" $.Values.temporal.enabled) }}
+{{- if $svc.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.name }}
+  labels: {{- include "maf.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $svc.component }}
+spec:
+  selector:
+    app.kubernetes.io/name: maf
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/component: {{ $svc.component }}
+  ports:
+    - name: {{ $svc.portName }}
+      port: {{ $svc.port }}
+      targetPort: {{ $svc.portName }}
+{{- end }}
+{{- end }}

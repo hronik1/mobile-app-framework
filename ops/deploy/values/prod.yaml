@@ -1,0 +1,26 @@
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+config:
+  frontendHost: https://app.example.com
+
+secrets:
+  create: false
+  existingSecret: maf-secrets
+
+postgres:
+  instances: 1
+  storage:
+    size: 20Gi
+  maxConnections: 100
+  overheadConnections: 24
+
+api:
+  replicas: 2
+  maxReplicas: 4
+  canary:
+    pause: 60s
+
+ingress:
+  host: app.example.com
+  clusterIssuer: letsencrypt

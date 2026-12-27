@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prestart
+  labels:
+    app.kubernetes.io/component: prestart
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: {{ .Values.prestart.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.prestart.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maf
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        app.kubernetes.io/component: prestart
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: prestart
+          image: {{ include "maf.backendImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["bash", "scripts/prestart.sh"]
+          env: {{- include "maf.secretEnv" . | nindent 12 }}
+            {{- include "maf.commonEnv" . | nindent 12 }}
