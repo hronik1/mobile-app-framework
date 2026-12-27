@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chartVersion } from "./deploy-drill";
+import { chartVersion, issuedCertBase64 } from "./deploy-drill";
 import { SetupError } from "./errors";
 
 describe("chartVersion", () => {
@@ -17,6 +17,27 @@ describe("chartVersion", () => {
 		for (const chart of ["name: maf\n", "name: maf\nversion:\n", 'name: maf\nversion: "  "\n', "name: maf\nversion: 1\n", ""]) {
 			expect(() => chartVersion(chart)).toThrow(SetupError);
 			expect(() => chartVersion(chart)).toThrow("Chart.yaml has no version field");
+		}
+	});
+});
+
+describe("issuedCertBase64", () => {
+	test("returns the base64 tls.crt of the api-tls secret", () => {
+		const cert = btoa("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
+		expect(issuedCertBase64({ data: { "tls.crt": cert, "tls.key": "a2V5" } })).toBe(cert);
+	});
+
+	test("rejects a missing data, missing tls.crt, empty, or whitespace-only tls.crt and names both", () => {
+		for (const secret of [
+			{},
+			{ data: {} },
+			{ data: { "tls.crt": "" } },
+			{ data: { "tls.crt": "  \n" } },
+			{ data: { "tls.crt": 1 } },
+			null,
+		]) {
+			expect(() => issuedCertBase64(secret)).toThrow(SetupError);
+			expect(() => issuedCertBase64(secret)).toThrow("secret api-tls has no tls.crt");
 		}
 	});
 });
