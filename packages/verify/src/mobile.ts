@@ -125,9 +125,12 @@ async function startBackend(ctx: LayerContext, probe: DeviceProbe): Promise<Mobi
 		await stack.down();
 		throw error;
 	}
+	const superuser = stack.env.FIRST_SUPERUSER;
+	const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+	if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 	return {
-		email: stack.env.FIRST_SUPERUSER ?? "",
-		password: stack.env.FIRST_SUPERUSER_PASSWORD ?? "",
+		email: superuser,
+		password: superuserPassword,
 		setMinVersion: async (version) => {
 			if (stack.env.MIN_SUPPORTED_APP_VERSION === version) return;
 			stack.env.MIN_SUPPORTED_APP_VERSION = version;

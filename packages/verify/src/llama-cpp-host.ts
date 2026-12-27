@@ -225,7 +225,7 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
 			return;
 		}
 		if (event.stop) return;
-		const text = event.content ?? "";
+		const text = event.content === undefined ? "" : event.content;
 		if (text.length === 0 || this.finished || this.returned) return;
 		this.predictedTokens += 1;
 		this.firstTokenAt ??= performance.now();

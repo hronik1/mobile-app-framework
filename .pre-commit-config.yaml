@@ -145,6 +145,12 @@ repos:
         language: unsupported
         pass_filenames: false
 
+      - id: static-checks
+        name: sentinel, dead shim, and workflow path-filter checks
+        entry: bash -c 'uv run python scripts/check-static.py && uv run python scripts/test_check_static.py'
+        language: unsupported
+        pass_filenames: false
+
       - id: generator-templates
         name: generator source lives in template files
         entry: bash -c 'uv run python scripts/check-generator-templates.py && uv run python scripts/test_check_generator_templates.py'

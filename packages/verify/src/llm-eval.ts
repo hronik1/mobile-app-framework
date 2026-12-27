@@ -164,7 +164,8 @@ export async function runEval(
 			let allPassed = true;
 			for (const [check, score] of Object.entries(task.checks)) {
 				const value = score(text, row);
-				sums[check] = (sums[check] ?? 0) + value;
+				const previous = sums[check];
+				sums[check] = (previous === undefined ? 0 : previous) + value;
 				if (value < 1) allPassed = false;
 			}
 			if (allPassed) passedCases += 1;

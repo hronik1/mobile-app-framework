@@ -24,7 +24,8 @@ type Export = {
 };
 
 function attribute(attributes: Attribute[] | undefined, key: string): string {
-	return attributes?.find((a) => a.key === key)?.value.stringValue ?? "";
+	const value = attributes?.find((a) => a.key === key)?.value.stringValue;
+	return value === undefined ? "" : value;
 }
 
 export function parseSpans(jsonl: string): Span[] {
@@ -36,11 +37,11 @@ export function parseSpans(jsonl: string): Span[] {
 			for (const scope of resource.scopeSpans ?? []) {
 				for (const span of scope.spans ?? []) {
 					spans.push({
-						traceId: span.traceId ?? "",
-						spanId: span.spanId ?? "",
-						parentSpanId: span.parentSpanId ?? "",
-						name: span.name ?? "",
-						kind: span.kind ?? 0,
+						traceId: span.traceId === undefined ? "" : span.traceId,
+						spanId: span.spanId === undefined ? "" : span.spanId,
+						parentSpanId: span.parentSpanId === undefined ? "" : span.parentSpanId,
+						name: span.name === undefined ? "" : span.name,
+						kind: span.kind === undefined ? 0 : span.kind,
 						service,
 						statement: attribute(span.attributes, "db.statement"),
 					});
@@ -51,10 +52,15 @@ export function parseSpans(jsonl: string): Span[] {
 	return spans;
 }
 
+function parentOf(byId: Map<string, Span>, id: string): string {
+	const parent = byId.get(id);
+	return parent === undefined ? "" : parent.parentSpanId;
+}
+
 function descendsFrom(spans: Span[], span: Span, ancestor: Span): boolean {
 	const byId = new Map(spans.map((s) => [s.spanId, s]));
 	const seen = new Set<string>();
-	for (let id = span.parentSpanId; id && !seen.has(id); id = byId.get(id)?.parentSpanId ?? "") {
+	for (let id = span.parentSpanId; id && !seen.has(id); id = parentOf(byId, id)) {
 		if (id === ancestor.spanId) return true;
 		seen.add(id);
 	}

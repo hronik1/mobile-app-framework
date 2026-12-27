@@ -36,9 +36,10 @@ export function stripAutogenerateMarkers(source: string): string {
 }
 
 export function migratorUrl(env: Record<string, string>): string {
-	const password = encodeURIComponent(env.APP_MIGRATOR_PASSWORD ?? "");
-	const database = env.POSTGRES_DB ?? "";
-	return `postgresql://app_migrator:${password}@db:5432/${database}`;
+	const password = env.APP_MIGRATOR_PASSWORD;
+	const database = env.POSTGRES_DB;
+	if (!password || !database) throw new SetupError(".env.example has no APP_MIGRATOR_PASSWORD or POSTGRES_DB");
+	return `postgresql://app_migrator:${encodeURIComponent(password)}@db:5432/${database}`;
 }
 
 function linkDependencies(root: string, worktree: string): void {
@@ -52,7 +53,7 @@ function linkDependencies(root: string, worktree: string): void {
 async function autogenerate(stack: Stack, worktree: string): Promise<void> {
 	const versions = join(worktree, "backend/app/alembic/versions");
 	const before = new Set(readdirSync(versions));
-	const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+	const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
 	await stack.must(
 		[
 			"run",
@@ -79,7 +80,9 @@ async function autogenerate(stack: Stack, worktree: string): Promise<void> {
 	if (added.length !== 1) {
 		throw new SetupError(`autogenerate wrote ${added.length} migration files, expected 1, see ${stack.log}`);
 	}
-	const path = join(versions, added[0] ?? "");
+	const addedName = added[0];
+	if (addedName === undefined) throw new SetupError("autogenerate wrote no migration file");
+	const path = join(versions, addedName);
 	writeFileSync(path, stripAutogenerateMarkers(readFileSync(path, "utf8")));
 }
 
@@ -116,7 +119,7 @@ export async function scaffold(ctx: LayerContext): Promise<Outcome> {
 		linkDependencies(ctx.root, worktree);
 		await stack.up(["db"]);
 		await stack.must(["run", "--rm", "--no-deps", "provision"], "provision");
-		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+		const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
 		await stack.must(
 			[
 				"run",

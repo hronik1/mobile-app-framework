@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { Stack } from "./compose";
+import { SetupError } from "./errors";
 import { parseJunit } from "./junit";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
@@ -18,8 +19,13 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 		await stack.up(["db", "mailpit", "valkey", "minio"]);
 		await stack.must(["run", "--rm", "minio-init"], "storage bucket setup");
 		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
-		await Bun.write(testDbEnv, names.map((n) => [n, stack.env[n] ?? ""].join("=")).join(String.fromCharCode(10)), { mode: 0o644 });
-		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+		const testDbLines = names.map((n) => {
+			const value = stack.env[n];
+			if (!value) throw new SetupError(`.env.example has no ${n}`);
+			return `${n}=${value}`;
+		});
+		await Bun.write(testDbEnv, testDbLines.join(String.fromCharCode(10)), { mode: 0o644 });
+		const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
 		const tests = await stack.compose([
 			"run",
 			"--rm",

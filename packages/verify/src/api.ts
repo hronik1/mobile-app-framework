@@ -19,7 +19,10 @@ export function parseVersion(text: string): Version | undefined {
 
 function compare(a: Version, b: Version): number {
 	for (let i = 0; i < 3; i++) {
-		const diff = (a[i] ?? 0) - (b[i] ?? 0);
+		const left = a[i];
+		const right = b[i];
+		if (left === undefined || right === undefined) throw new Error(`version component ${i} is missing`);
+		const diff = left - right;
 		if (diff !== 0) return diff;
 	}
 	return 0;
@@ -86,10 +89,13 @@ export async function api(ctx: LayerContext): Promise<Outcome> {
 		await stack.up(["backend", "mailpit"]);
 		const port = (await stack.must(["port", "backend", "8000"], "find the API port")).out.trim();
 		const base = `http://${port}`;
+		const superuser = stack.env.FIRST_SUPERUSER;
+		const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+		if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 		const env = {
 			API_URL: base,
-			FIRST_SUPERUSER: stack.env.FIRST_SUPERUSER ?? "",
-			FIRST_SUPERUSER_PASSWORD: stack.env.FIRST_SUPERUSER_PASSWORD ?? "",
+			FIRST_SUPERUSER: superuser,
+			FIRST_SUPERUSER_PASSWORD: superuserPassword,
 		};
 
 		const meta = await fetchJson(`${base}/api/v1/meta`);
