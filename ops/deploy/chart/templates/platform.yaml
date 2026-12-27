@@ -45,6 +45,7 @@ spec:
         app.kubernetes.io/managed-by: {{ .Release.Service }}
         app.kubernetes.io/component: otel-collector
     spec:
+      enableServiceLinks: false
       containers:
         - name: otel-collector
           image: {{ .Values.otelCollector.image | quote }}
@@ -95,6 +96,7 @@ spec:
       annotations:
         checksum/flags: {{ .Values.flagd.flags | sha256sum }}
     spec:
+      enableServiceLinks: false
       containers:
         - name: flagd
           image: {{ .Values.flagd.image | quote }}

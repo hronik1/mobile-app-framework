@@ -19,6 +19,7 @@ spec:
         app.kubernetes.io/managed-by: {{ .Release.Service }}
         app.kubernetes.io/component: prestart
     spec:
+      enableServiceLinks: false
       restartPolicy: Never
       containers:
         - name: prestart
