@@ -163,9 +163,18 @@ async function installAddons(cluster: Cluster, manifests: string): Promise<void>
 	await cluster.kube(["patch", "service", "traefik", "-n", "kube-system", "-p", JSON.stringify(nodePort)]);
 }
 
+export function chartVersion(chartYaml: string): string {
+	const parsed: unknown = Bun.YAML.parse(chartYaml);
+	const version = isRecord(parsed) ? parsed.version : undefined;
+	if (typeof version !== "string" || version.trim() === "") {
+		throw new SetupError("ops/deploy/chart/Chart.yaml has no version field");
+	}
+	return version.trim();
+}
+
 async function createApplication(cluster: Cluster, root: string): Promise<void> {
 	await cluster.helm(["package", "ops/deploy/chart", "--destination", cluster.dir], "helm package");
-	const version = /^version: (\S+)$/m.exec(readFileSync(`${root}/ops/deploy/chart/Chart.yaml`, "utf8"))?.[1] ?? "";
+	const version = chartVersion(readFileSync(`${root}/ops/deploy/chart/Chart.yaml`, "utf8"));
 	const repository = `oci://localhost:${cluster.registryPort}/charts`;
 	await cluster.helm(["push", `${cluster.dir}/maf-${version}.tgz`, repository, "--plain-http"], "helm push");
 	await waitFor("cert-manager to accept the selfsigned ClusterIssuer", 120, async () => {
