@@ -61,14 +61,19 @@ async function ingress(drill: Drill, path: string): Promise<number> {
 	return response.status;
 }
 
-function servedCertificate(port: number): Promise<string> {
+function servedCertificate(port: number): Promise<string | undefined> {
 	return new Promise((resolve, reject) => {
 		const socket = connect({ host: "127.0.0.1", port, servername: HOST, rejectUnauthorized: false }, () => {
-			resolve(socket.getPeerX509Certificate()?.fingerprint256 ?? "");
+			resolve(socket.getPeerX509Certificate()?.fingerprint256);
 			socket.end();
 		});
 		socket.on("error", reject);
 	});
+}
+
+export function certificateMismatch(issued: string, served: string | undefined): string | undefined {
+	if (served === undefined || served === "") return "no certificate served";
+	return served === issued ? undefined : "another certificate is served";
 }
 
 export function issuedCertBase64(secret: unknown): string {
@@ -84,7 +89,7 @@ async function expectIssuedCertificate(cluster: Cluster): Promise<void> {
 	const secret = await get<unknown>(cluster, ["secret", "api-tls", "-n", NS]);
 	const issued = new X509Certificate(atob(issuedCertBase64(secret))).fingerprint256;
 	await waitFor("Traefik to serve the cert-manager certificate", 60, async () =>
-		(await servedCertificate(cluster.httpsPort)) === issued ? undefined : "another certificate is served",
+		certificateMismatch(issued, await servedCertificate(cluster.httpsPort)),
 	);
 }
 

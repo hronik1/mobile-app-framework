@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chartVersion, issuedCertBase64 } from "./deploy-drill";
+import { certificateMismatch, chartVersion, issuedCertBase64 } from "./deploy-drill";
 import { SetupError } from "./errors";
 
 describe("chartVersion", () => {
@@ -39,5 +39,22 @@ describe("issuedCertBase64", () => {
 			expect(() => issuedCertBase64(secret)).toThrow(SetupError);
 			expect(() => issuedCertBase64(secret)).toThrow("secret api-tls has no tls.crt");
 		}
+	});
+});
+
+describe("certificateMismatch", () => {
+	const issued = "AA:BB:CC";
+
+	test("passes when the served certificate is the issued one", () => {
+		expect(certificateMismatch(issued, issued)).toBeUndefined();
+	});
+
+	test("reports no certificate served when none is served", () => {
+		expect(certificateMismatch(issued, undefined)).toBe("no certificate served");
+		expect(certificateMismatch(issued, "")).toBe("no certificate served");
+	});
+
+	test("reports another certificate served when the fingerprints differ", () => {
+		expect(certificateMismatch(issued, "DD:EE:FF")).toBe("another certificate is served");
 	});
 });
