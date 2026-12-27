@@ -5,9 +5,7 @@ on:
     paths:
       - ops/deploy/**
       - backend/Dockerfile
-      - packages/verify/src/deploy*.ts
-      - packages/verify/src/tools.ts
-      - packages/verify/deploy-pins.json
+      - packages/verify/**
       - .github/workflows/verify-deploy.yml
   workflow_dispatch:
 
