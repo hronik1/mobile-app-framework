@@ -21,7 +21,7 @@ export function parseChecks(output: string): Check[] {
 }
 
 export async function migrations(ctx: LayerContext): Promise<Outcome> {
-	const tools = await ensureTools(ctx.root, ctx.log);
+	const tools = await ensureTools(ctx.root, ctx.log, ["squawk", "oasdiff"]);
 	const stack = new Stack(ctx.root, "migrations", ctx.log);
 	try {
 		await stack.up(["db"]);

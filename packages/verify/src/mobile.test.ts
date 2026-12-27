@@ -36,6 +36,7 @@ const ctx: LayerContext = {
 		deploy_driver: "actions-argo",
 	},
 	real: false,
+	static: false,
 };
 
 type Call = { args: string[]; minVersion: string };

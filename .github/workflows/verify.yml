@@ -38,6 +38,7 @@ jobs:
         working-directory: mobile
       - run: ./verify backend migrations api async design web scaffold --json
       - run: ./verify llm --json
+      - run: ./verify deploy --static --json
       - name: Upload verify-out
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2

@@ -31,4 +31,5 @@ extend-ignore-re = [
 ]
 
 [tool.typos.default.extend-identifiers]
+AKS = "AKS"
 alls = "alls"

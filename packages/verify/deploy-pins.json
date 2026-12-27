@@ -1,0 +1,14 @@
+{
+  "helm": {
+    "x64": {
+      "url": "https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz",
+      "sha256": "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd",
+      "member": "linux-amd64/helm"
+    },
+    "arm64": {
+      "url": "https://get.helm.sh/helm-v3.22.2-linux-arm64.tar.gz",
+      "sha256": "1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d",
+      "member": "linux-arm64/helm"
+    }
+  }
+}

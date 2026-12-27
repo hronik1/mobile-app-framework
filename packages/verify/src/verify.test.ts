@@ -107,9 +107,9 @@ describe("junit", () => {
 
 describe("./verify", () => {
 	test("exits 2 for a layer that is not built yet", async () => {
-		const { code, out } = await verify("deploy");
+		const { code, out } = await verify("push");
 		expect(code).toBe(2);
-		expect(out).toContain("not built yet (PR 19)");
+		expect(out).toContain("not built yet (PR 25)");
 	});
 	test("exits 2 with usage for an unknown layer", async () => {
 		const { code, out } = await verify("bogus");

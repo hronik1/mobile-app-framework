@@ -111,6 +111,8 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 10. Lint the chart: no Helm `lookup`. Argo renders with `helm template`, which has no cluster access, so `lookup` returns nothing and the chart would differ from a plain install.
 11. Delete the cluster, also on failure.
 
+`./verify deploy --static` runs the checks that need no cluster: the `lookup` lint, `helm lint` and `helm template`, image digest pins, sync waves, and the connection budget.
+
 ### Node provisioning
 
 Terraform, or OpenTofu, creates the VM, DNS records, and firewall. cloud-init installs k3s and sets the join token. See [Clouds](#clouds) for the module layout and the three providers.

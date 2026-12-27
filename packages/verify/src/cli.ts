@@ -9,7 +9,7 @@ import { type ExitCode, exitCode, formatResult, formatSummary, type LayerResult,
 import { availableMemoryMb } from "./system";
 
 const ROOT = resolve(dirname(Bun.main), "../../..");
-const FLAGS = ["--real", "--visual", "--json", "--allow-skip"] as const;
+const FLAGS = ["--real", "--visual", "--json", "--allow-skip", "--static"] as const;
 type Flag = (typeof FLAGS)[number];
 const USAGE = `usage: ./verify {doctor|${[...ALL, "llm-eval"].join("|")}|all}... [${FLAGS.join("] [")}] [-- <args for the layer>]`;
 
@@ -61,7 +61,14 @@ async function runTarget(target: Args["targets"][number], args: Args): Promise<L
 			} else {
 				mkdirSync(dirname(log), { recursive: true });
 				rmSync(log, { force: true });
-				outcome = await decision.run({ root: ROOT, log, passthrough: args.passthrough, features, real: args.flags.has("--real") });
+				outcome = await decision.run({
+					root: ROOT,
+					log,
+					passthrough: args.passthrough,
+					features,
+					real: args.flags.has("--real"),
+					static: args.flags.has("--static"),
+				});
 			}
 		}
 	} catch (error) {

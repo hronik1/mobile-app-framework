@@ -2,6 +2,7 @@ import { api } from "./api";
 import { asyncLayer } from "./async";
 import { backend } from "./backend";
 import type { Features } from "./config";
+import { deploy } from "./deploy";
 import { design } from "./design";
 import { e2e } from "./e2e";
 import { llm } from "./llm";
@@ -12,7 +13,7 @@ import type { Outcome } from "./result";
 import { scaffold } from "./scaffold";
 import { web } from "./web";
 
-export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features; real: boolean };
+export type LayerContext = { root: string; log: string; passthrough: string[]; features: Features; real: boolean; static: boolean };
 
 type Gate = { feature: string; enabled: (features: Features) => boolean };
 
@@ -31,6 +32,7 @@ const BACKEND_MEMORY_MB = 2048;
 const API_MEMORY_MB = 1024;
 const MIGRATIONS_MEMORY_MB = 1024;
 const BROWSER_MEMORY_MB = 2048;
+const DEPLOY_MEMORY_MB = 1024;
 
 export const LAYERS = {
 	backend: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: backend },
@@ -47,7 +49,7 @@ export const LAYERS = {
 	mobile: { status: "built", minMemoryMb: 4096, run: mobile },
 	e2e: { status: "built", minMemoryMb: 4096, run: e2e },
 	scaffold: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: scaffold },
-	deploy: { status: "planned", pr: 19 },
+	deploy: { status: "built", minMemoryMb: DEPLOY_MEMORY_MB, run: deploy },
 	cloud: { status: "planned", pr: 20 },
 } satisfies Record<string, Layer>;
 
