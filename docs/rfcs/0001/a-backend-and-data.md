@@ -84,7 +84,7 @@ Two developers do not clobber each other, because each runs their own compose st
 | Host ports | Machine | `compose.override.yml` publishes 80, 8090, 5432, 8080, 8000, 8025, and 1025. Proposal: read each from `.env` (`DB_PORT=5432`), so a second worktree sets other ports. |
 | Test databases | pytest worker | `app_test_gw0`, `app_test_gw1`. See below. |
 | CI databases | Job | Ephemeral compose stack per job |
-| k3d cluster | `./verify deploy` run | Name `verify-<sha>-<run id>` |
+| k3d cluster | Worktree | Name `maf-deploy-<worktree hash>`. A run deletes a stale cluster of that name first. |
 | Simulators | Developer | Maestro drives the local simulator |
 | GHCR images | Shared | Immutable SHA tags, never overwritten |
 | Pre-prod cluster | Shared | One per project. See [Rollout](g-deployment-and-scaling.md#rollout). |

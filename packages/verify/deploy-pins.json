@@ -10,5 +10,41 @@
       "sha256": "1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d",
       "member": "linux-arm64/helm"
     }
+  },
+  "kubectl": {
+    "x64": {
+      "url": "https://dl.k8s.io/release/v1.33.13/bin/linux/amd64/kubectl",
+      "sha256": "316d712726d857c20744c57cb36aa47cfc79bc0af7e82cebf3780244b654c073"
+    }
+  },
+  "k3d": {
+    "x64": {
+      "url": "https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64",
+      "sha256": "dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e"
+    }
+  },
+  "cert-manager.yaml": {
+    "any": {
+      "url": "https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml",
+      "sha256": "31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd"
+    }
+  },
+  "cnpg.yaml": {
+    "any": {
+      "url": "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml",
+      "sha256": "8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520"
+    }
+  },
+  "argo-rollouts.yaml": {
+    "any": {
+      "url": "https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/install.yaml",
+      "sha256": "8ba1b15e22b4d1a38b12893af295fa803a925ac456aac8dda97f7149fdddcffc"
+    }
+  },
+  "argo-cd.yaml": {
+    "any": {
+      "url": "https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/core-install.yaml",
+      "sha256": "4ef58c3726ada9932de025ac6891cf473e2aefacfbf4d70b63a44f287947094f"
+    }
   }
 }

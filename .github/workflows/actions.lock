@@ -3,16 +3,16 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/llm-eval.yml':
-        - 'actions/cache@v5.0.1'
-        - 'actions/checkout@v7.0.1'
-        - 'actions/upload-artifact@v7.0.2'
-        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/image-build.yml':
         - 'actions/checkout@v7.0.1'
         - 'docker/build-push-action@v7.4.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'docker/setup-qemu-action@v4.4.0'
+    '.github/workflows/llm-eval.yml':
+        - 'actions/cache@v5.0.1'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/pr-size.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/pre-commit.yml':
@@ -21,13 +21,17 @@ workflows:
         - 'astral-sh/setup-uv@v10.3.2'
         - 'oven-sh/setup-bun@v2.2.0'
         - 're-actors/alls-green@v1.3.0'
+    '.github/workflows/verify-deploy.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/verify.yml':
         - 'actions/checkout@v7.0.1'
-        - 're-actors/alls-green@v1.3.0'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.3.2'
         - 'oven-sh/setup-bun@v2.2.0'
+        - 're-actors/alls-green@v1.3.0'
     '.github/workflows/zizmor.yml':
         - 'actions/checkout@v7.0.1'
         - 'zizmorcore/zizmor-action@v0.8.1'

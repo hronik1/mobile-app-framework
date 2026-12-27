@@ -100,16 +100,16 @@ Decision: CloudNativePG for in-cluster Postgres, because the day-one database si
 `./verify deploy`:
 
 1. Create a throwaway k3d cluster with Traefik.
-2. Build the backend image and load it into the cluster.
+2. Build the backend image and push it to a throwaway local registry, so the chart gets a real digest.
 3. Install cert-manager with a self-signed issuer. Let's Encrypt is not reachable from CI.
-4. Install Argo CD, Argo Rollouts, and CloudNativePG, then sync the chart with `ops/deploy/values/ci.yaml`. There is no Helm release.
+4. Install Argo CD, Argo Rollouts, and CloudNativePG, push the chart to the local registry, then sync it with `ops/deploy/values/ci.yaml`. There is no Helm release.
 5. Wait for the prestart Job, then for backend and worker to be ready.
 6. Check `/healthz`, `/readyz`, and `/api/v1/meta` through the ingress.
-7. Run the `ops/verify/api` smoke checks through the generated client.
+7. Run the `ops/verify/api` smoke checks through the generated client. This step is not built yet.
 8. Set `image.digest` to a second copy of the image and sync. Check the migration Job runs first and no request fails during the canary.
-9. Run the rollback drill: abort a failing canary, then roll back by moving the digest. Check the old image serves and Terraform was not called.
+9. Run the rollback drill: abort a failing canary, then roll back by moving the digest. Check the old image serves.
 10. Lint the chart: no Helm `lookup`. Argo renders with `helm template`, which has no cluster access, so `lookup` returns nothing and the chart would differ from a plain install.
-11. Delete the cluster, also on failure.
+11. Delete the cluster and registry, also on failure.
 
 `./verify deploy --static` runs the checks that need no cluster: the `lookup` lint, `helm lint` and `helm template`, image digest pins, sync waves, and the connection budget.
 

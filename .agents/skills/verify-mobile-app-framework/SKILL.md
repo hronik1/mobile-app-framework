@@ -23,6 +23,7 @@ Run commands from the repo root. Each layer prints one summary line. Paste those
 | `./verify e2e` | Sign-in, item creation, and the assistant work through the app, the item is readable through the mobile client, the outbox row exists, and the trace id reaches the backend span. | Real LLM answers. The flow uses `FakeLLM`. |
 | `./verify scaffold` | `new-resource` output passes `backend`, `migrations`, and `api` in a temporary worktree at `HEAD`. | Uncommitted changes, and copier app generation. |
 | `./verify deploy --static` | The chart lints and renders for `ci`, `preprod`, and `prod`, with digest pins, sync waves, and the connection budget. | That anything runs. |
+| `./verify deploy` | Argo CD syncs the chart on a throwaway k3d cluster, a canary upgrade drops no request, and a broken revision aborts and rolls back. Needs Docker and about 6 GB of RAM. | Terraform, cloud networking and IAM, Let's Encrypt, `preprod` and `prod` sizes, and old schemas. |
 | `./verify all` | Every built layer that `framework.yml` enables passes. | `llm-eval`, skipped layers, and layers not built yet. |
 
 ## Before pushing
