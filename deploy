@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! command -v bun >/dev/null 2>&1; then
+	echo "deploy  SETUP  bun not found. Install the version pinned in .tool-versions." >&2
+	exit 2
+fi
+exec bun "$root/packages/deploy/src/cli.ts" "$@"
