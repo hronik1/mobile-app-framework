@@ -59,7 +59,12 @@ export async function ensureTools(root: string, log: string, names: string[]): P
 			rmSync(download, { force: true });
 			throw new SetupError(`${name} download checksum mismatch: got ${digest}`);
 		}
-		if (asset.member) {
+		if (asset.member && asset.url.endsWith(".zip")) {
+			const unzip = await run(["unzip", "-o", "-q", download, asset.member, "-d", dir], { log });
+			if (unzip.code !== 0) throw new SetupError(`could not extract ${name}, see ${log}`);
+			rmSync(download, { force: true });
+			if (asset.member !== name) await run(["mv", `${dir}/${asset.member}`, target], { log });
+		} else if (asset.member) {
 			const strip = `--strip-components=${asset.member.split("/").length - 1}`;
 			const untar = await run(["tar", "-xzf", download, "-C", dir, strip, asset.member], { log });
 			if (untar.code !== 0) throw new SetupError(`could not extract ${name}, see ${log}`);

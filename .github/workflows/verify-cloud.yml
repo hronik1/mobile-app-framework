@@ -1,0 +1,46 @@
+name: verify-cloud
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - ops/deploy/**
+      - packages/verify/**
+      - verify
+      - mobile/scripts/maestro-flows.ts
+      - mobile/src/client/**
+      - mobile/src/llm/types.ts
+      - packages/llm/src/types.ts
+      - packages/tokens/src/**
+      - .github/workflows/verify-cloud.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-cloud:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun ci
+      - run: ./verify cloud --static --json
+      - name: Upload verify-out
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: verify-out-cloud
+          path: |
+            verify-out/cloud.log
+            verify-out/cloud.json
+          retention-days: 14
