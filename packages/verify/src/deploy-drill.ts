@@ -23,7 +23,14 @@ const ADDON_WORKLOADS = [
 	["statefulset", "argocd", "argocd-application-controller"],
 ] as const;
 const SYNC_SECONDS = 420;
-const TRANSIENT_COMPARISON_ERRORS = ["DeadlineExceeded", "Unavailable", "RST_STREAM", "connection refused", "EOF"];
+const TRANSIENT_COMPARISON_ERRORS = [
+	"rpc error: code = DeadlineExceeded desc = ",
+	"rpc error: code = Unavailable desc = ",
+	"stream terminated by RST_STREAM",
+	"connect: connection refused",
+	"error reading from server: EOF",
+	"transport is closing",
+];
 
 type Meta = { name: string; uid: string; creationTimestamp: string; generation: number };
 type Condition = { type: string; status: string; lastTransitionTime: string };
@@ -91,10 +98,10 @@ export async function awaitSync(
 	for (;;) {
 		try {
 			const next = syncAction(digest, await poll(), refreshed);
-			refreshed = next.refreshed;
 			if (next.action.kind === "done") return;
 			if (next.action.kind === "fail") throw new Fatal(next.action.detail);
 			if (next.action.kind === "refresh") await refresh();
+			refreshed = next.refreshed;
 			pending = next.action.detail;
 		} catch (error) {
 			if (error instanceof Fatal) throw error;

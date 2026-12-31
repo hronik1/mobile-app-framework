@@ -127,6 +127,33 @@ describe("awaitSync", () => {
 		expect(result).toEqual({ outcome: BAD_TEMPLATE, refreshes: 0, polls: 1 });
 	});
 
+	test("retries the refresh on the next poll when the first refresh rejects", async () => {
+		let polls = 0;
+		let refreshes = 0;
+		let synced = false;
+		await awaitSync(
+			DIGEST,
+			async () => {
+				polls++;
+				return synced ? { phase: "Succeeded", digest: DIGEST } : failed(DEADLINE, "t1");
+			},
+			async () => {
+				refreshes++;
+				if (refreshes === 1) throw new Error("kubectl annotate application maf failed: connection reset");
+				synced = true;
+			},
+			scriptedClock(),
+		);
+		expect({ polls, refreshes }).toEqual({ polls: 3, refreshes: 2 });
+	});
+
+	test("fails fast on a Helm template parse error containing unexpected EOF", async () => {
+		const parseError =
+			"ComparisonError: Failed to load target state: failed to generate manifest for source 1 of 1: rpc error: code = Unknown desc = failed to execute helm template: parse error at maf/templates/api.yaml:12: unclosed action: unexpected EOF";
+		const result = await runSync([failed(parseError, "t1"), { phase: "Succeeded", digest: DIGEST }]);
+		expect(result).toEqual({ outcome: parseError, refreshes: 0, polls: 1 });
+	});
+
 	test("ignores an operation for another digest", async () => {
 		const result = await runSync([
 			{ ...failed(BAD_TEMPLATE, "t1"), digest: "sha256:bbbb" },
