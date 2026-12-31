@@ -91,7 +91,12 @@ def findings(source: str) -> list[int]:
     return sorted(out)
 
 
-TS_ROOTS = ("packages/verify/src/", "packages/tokens/src/", "packages/deploy/src/", "scripts/")
+TS_ROOTS = (
+    "packages/verify/src/",
+    "packages/tokens/src/",
+    "packages/deploy/src/",
+    "scripts/",
+)
 TS_TEST = re.compile(r"(^|/)(tests|__tests__|fixtures)/|\.(test|spec)\.[cm]?tsx?$")
 TS_MESSAGE = 'builds a generated document with an array and .join("\\n"); move it into a template file'
 TS_DOCUMENT = re.compile(
