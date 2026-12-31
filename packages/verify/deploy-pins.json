@@ -46,5 +46,41 @@
       "url": "https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/core-install.yaml",
       "sha256": "4ef58c3726ada9932de025ac6891cf473e2aefacfbf4d70b63a44f287947094f"
     }
+  },
+  "tofu": {
+    "x64": {
+      "url": "https://github.com/opentofu/opentofu/releases/download/v1.13.14/tofu_1.13.14_linux_amd64.tar.gz",
+      "sha256": "6edc1135bf241ebed97821e0e818fdc0ce4e374e1650af6591002811b3a8b09c",
+      "member": "tofu"
+    },
+    "arm64": {
+      "url": "https://github.com/opentofu/opentofu/releases/download/v1.13.14/tofu_1.13.14_linux_arm64.tar.gz",
+      "sha256": "e266cf6a58b8e03c4ea49c1a8e56b764864f95ce2235cfbd56bf67478bf112fa",
+      "member": "tofu"
+    }
+  },
+  "tflint": {
+    "x64": {
+      "url": "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip",
+      "sha256": "22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e",
+      "member": "tflint"
+    },
+    "arm64": {
+      "url": "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_arm64.zip",
+      "sha256": "1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e",
+      "member": "tflint"
+    }
+  },
+  "trivy": {
+    "x64": {
+      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz",
+      "sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6",
+      "member": "trivy"
+    },
+    "arm64": {
+      "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz",
+      "sha256": "fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595",
+      "member": "trivy"
+    }
   }
 }

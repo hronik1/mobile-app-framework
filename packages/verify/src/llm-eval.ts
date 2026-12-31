@@ -218,32 +218,54 @@ export function formatEval(report: EvalReport): string {
 	return lines.join("\n");
 }
 function markdownReport(report: EvalReport): string {
-	const lines = [
-		`# llm-eval ${report.model}`,
-		"",
-		`- model: ${report.model}`,
-		`- quantization: ${report.quantization}`,
-		`- sha256: ${report.sha256}`,
-		`- model file size: ${report.modelBytes} bytes`,
-		`- seed: ${report.seed}`,
-		`- git sha: ${report.gitSha}`,
-		`- tokens per second: ${report.tokensPerSecond}`,
-		`- time to first token: ${report.timeToFirstTokenMs} ms`,
-		`- peak memory: ${report.peakMemoryMb} MB`,
-		...Object.entries(report.promptVersions).map(([task, version]) => `- prompt version ${task}: ${version}`),
-		"",
-		"| Task | Cases | Check | Pass rate | Bar | Baseline | Status |",
-		"| --- | --- | --- | --- | --- | --- | --- |",
-	];
+	const path = "packages/verify/templates/llm-eval.md.tmpl";
+	let template: string;
+	try {
+		template = readFileSync(new URL("../templates/llm-eval.md.tmpl", import.meta.url), "utf8");
+	} catch (error) {
+		throw new SetupError(`cannot read ${path}: ${String(error)}`);
+	}
+	const rows: string[] = [];
 	for (const task of report.tasks) {
 		for (const check of task.checks) {
-			lines.push(
+			rows.push(
 				`| ${task.task} | ${task.cases} | ${check.check} | ${check.rate.toFixed(2)} | ${check.bar.toFixed(2)} | ${check.baseline.toFixed(2)} | ${check.status} |`,
 			);
 		}
-		lines.push(`| ${task.task} | ${task.cases} | all checks | ${task.passRate.toFixed(2)} | | | |`);
+		rows.push(`| ${task.task} | ${task.cases} | all checks | ${task.passRate.toFixed(2)} | | | |`);
 	}
-	return `${lines.join("\n")}\n`;
+	const values = new Map<string, string>([
+		["model", String(report.model)],
+		["quantization", String(report.quantization)],
+		["sha256", String(report.sha256)],
+		["modelBytes", String(report.modelBytes)],
+		["seed", String(report.seed)],
+		["gitSha", String(report.gitSha)],
+		["tokensPerSecond", String(report.tokensPerSecond)],
+		["timeToFirstTokenMs", String(report.timeToFirstTokenMs)],
+		["peakMemoryMb", String(report.peakMemoryMb)],
+		[
+			"promptVersions",
+			Object.entries(report.promptVersions)
+				.map(([task, version]) => `- prompt version ${task}: ${version}`)
+				.join("\n"),
+		],
+		["rows", rows.join("\n")],
+	]);
+	for (const key of values.keys()) {
+		if (!template.includes(`{{${key}}}`)) throw new SetupError(`${path} is missing placeholder {{${key}}}`);
+	}
+	return template.replace(
+		/^[{][{](promptVersions|rows)[}][}]\n|[{][{](\w+)[}][}]/gm,
+		(_, block: string | undefined, inline: string | undefined) => {
+			const key = block === undefined ? inline : block;
+			if (key === undefined) throw new SetupError(`${path} has an invalid placeholder`);
+			const value = values.get(key);
+			if (value === undefined) throw new SetupError(`${path} has unknown placeholder {{${key}}}`);
+			if (block === undefined) return value;
+			return value.length === 0 ? value : `${value}\n`;
+		},
+	);
 }
 export async function writeReport(root: string, report: EvalReport): Promise<string> {
 	const dir = join(root, "verify-out", "llm-eval");

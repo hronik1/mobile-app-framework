@@ -21,6 +21,10 @@ workflows:
         - 'astral-sh/setup-uv@v10.3.2'
         - 'oven-sh/setup-bun@v2.2.0'
         - 're-actors/alls-green@v1.3.0'
+    '.github/workflows/verify-cloud.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/verify-deploy.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'

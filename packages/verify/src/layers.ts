@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { asyncLayer } from "./async";
 import { backend } from "./backend";
+import { cloud } from "./cloud";
 import type { Features } from "./config";
 import { deploy } from "./deploy";
 import { design } from "./design";
@@ -50,7 +51,7 @@ export const LAYERS = {
 	e2e: { status: "built", minMemoryMb: 4096, run: e2e },
 	scaffold: { status: "built", minMemoryMb: BACKEND_MEMORY_MB, run: scaffold },
 	deploy: { status: "built", minMemoryMb: DEPLOY_MEMORY_MB, run: deploy },
-	cloud: { status: "planned", pr: 20 },
+	cloud: { status: "built", minMemoryMb: API_MEMORY_MB, run: cloud },
 } satisfies Record<string, Layer>;
 
 export type LayerName = keyof typeof LAYERS;

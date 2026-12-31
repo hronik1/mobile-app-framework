@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { cloudLeaks } from "./cloud-leak";
 import {
 	budgetProblems,
 	imageProblems,
@@ -67,6 +68,7 @@ function staticChecks(ctx: LayerContext, helm: string): StaticCheck[] {
 	const variants = [...ENVS.map((env) => ({ env, label: env, extra: [] })), { env: "ci", label: "ci + optional", extra: OPTIONAL }];
 
 	return [
+		{ name: "no AWS identifiers outside the AWS module", problems: () => cloudLeaks(ctx.root) },
 		{
 			name: "no lookup in templates",
 			problems: () => {
