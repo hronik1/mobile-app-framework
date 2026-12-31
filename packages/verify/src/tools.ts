@@ -40,6 +40,11 @@ async function sha256(path: string): Promise<string> {
 		.digest("hex");
 }
 
+async function move(from: string, to: string, name: string, log: string): Promise<void> {
+	const moved = await run(["mv", from, to], { log });
+	if (moved.code !== 0) throw new SetupError(`could not move ${name}, see ${log}`);
+}
+
 export async function ensureTools(root: string, log: string, names: string[]): Promise<string> {
 	const cpu = arch() === "arm64" ? "arm64" : "x64";
 	const dir = `${root}/verify-out/tools/linux-${cpu}`;
@@ -63,14 +68,14 @@ export async function ensureTools(root: string, log: string, names: string[]): P
 			const unzip = await run(["unzip", "-o", "-q", download, asset.member, "-d", dir], { log });
 			if (unzip.code !== 0) throw new SetupError(`could not extract ${name}, see ${log}`);
 			rmSync(download, { force: true });
-			if (asset.member !== name) await run(["mv", `${dir}/${asset.member}`, target], { log });
+			if (asset.member !== name) await move(`${dir}/${asset.member}`, target, name, log);
 		} else if (asset.member) {
 			const strip = `--strip-components=${asset.member.split("/").length - 1}`;
 			const untar = await run(["tar", "-xzf", download, "-C", dir, strip, asset.member], { log });
 			if (untar.code !== 0) throw new SetupError(`could not extract ${name}, see ${log}`);
 			rmSync(download, { force: true });
 		} else {
-			await run(["mv", download, target], { log });
+			await move(download, target, name, log);
 		}
 		chmodSync(target, 0o755);
 		await Bun.write(stamp, asset.sha256);

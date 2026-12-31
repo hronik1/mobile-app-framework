@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOTS = ["ops/deploy/chart", "backend", "frontend", "mobile"];
+const ROOTS = ["ops/deploy/chart", "backend", "frontend", "mobile", "infra"];
 const COMPOSE_DIRS = ["", "ops/deploy", "ops/verify"];
 const COMPOSE = /^(docker-)?compose[^/]*\.ya?ml$/;
-const SKIP_DIRS = new Set(["node_modules", ".venv", "__pycache__", ".expo", "dist"]);
+const SKIP_DIRS = new Set(["node_modules", ".venv", "__pycache__", ".expo", ".terraform", "dist"]);
 const AWS_MODULE = "infra/terraform/modules/aws/";
 
 export const LEAK_PATTERNS = [
@@ -20,6 +20,8 @@ export const LEAK_PATTERNS = [
 	"x-amz-",
 	"cloudfront",
 ] as const;
+
+const IDENTIFIER_PREFIXES: ReadonlySet<string> = new Set(["aws_", "AWS_", "boto3"]);
 
 export type AllowEntry = { path: string; pattern: (typeof LEAK_PATTERNS)[number] };
 
@@ -53,7 +55,10 @@ export function leakProblems(files: Record<string, string>, allow: readonly Allo
 	for (const [path, text] of Object.entries(files)) {
 		if (path.startsWith(AWS_MODULE)) continue;
 		for (const pattern of LEAK_PATTERNS) {
-			const hit = pattern === "cloudfront" ? text.toLowerCase().includes(pattern) : text.includes(pattern);
+			let hit: boolean;
+			if (pattern === "cloudfront") hit = text.toLowerCase().includes(pattern);
+			else if (IDENTIFIER_PREFIXES.has(pattern)) hit = new RegExp(`(?<![A-Za-z0-9_])${pattern}`).test(text);
+			else hit = text.includes(pattern);
 			if (!hit) continue;
 			if (allow.some((entry) => entry.path === path && entry.pattern === pattern)) continue;
 			problems.push(`${path}: AWS identifier ${pattern}`);

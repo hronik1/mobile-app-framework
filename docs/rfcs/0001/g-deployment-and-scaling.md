@@ -174,7 +174,7 @@ Decision: only `infra/terraform/modules/aws/` exists, cleanly modular. No `gcp/`
 - The single cloud-neutral contract doc is generated from this file, not handwritten, so it cannot go stale.
 - The generated doc states where a new cloud goes: a sibling `modules/<cloud>/` that passes the same contract test and `./verify cloud` on that cloud before it counts as supported.
 
-**Leak lint.** A CI lint fails on AWS-specific identifiers outside `infra/terraform/modules/aws/`. It scans the Helm chart, app code, compose, `mobile/`, and the generated clients. Patterns include:
+**Leak lint.** A CI lint fails on AWS-specific identifiers outside `infra/terraform/modules/aws/`. It scans the Helm chart, app code, compose, `mobile/`, the generated clients, and `infra/`. Patterns include:
 
 - `aws_` resources in Terraform
 - `AWS_` environment variables

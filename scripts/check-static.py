@@ -550,6 +550,68 @@ def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
     return findings
 
 
+def cloud_leak_ci_findings(root: Path, paths: list[str]) -> list[Finding]:
+    if "packages/verify/src/cloud-leak.ts" not in paths:
+        return []
+    path = ".github/workflows/verify.yml"
+    finding: list[Finding] = [
+        (
+            path,
+            1,
+            "path-filter",
+            "must run ./verify deploy --static unconditionally on every pull request",
+        )
+    ]
+    if path not in paths:
+        return finding
+    try:
+        doc = yaml.safe_load((root / path).read_text())
+    except yaml.YAMLError:
+        return [(path, 1, "parse", "cannot parse workflow")]
+    if not isinstance(doc, dict):
+        return finding
+    on = doc.get("on", doc.get(True))
+    if isinstance(on, dict):
+        pr = on.get("pull_request", False)
+        if pr is not None and pr != {}:
+            return finding
+    elif on != "pull_request" and not (isinstance(on, list) and "pull_request" in on):
+        return finding
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return finding
+    commands = (
+        "./verify deploy --static --json",
+        "./verify deploy --static",
+        "./verify deploy --json",
+        "./verify deploy",
+    )
+    for job in jobs.values():
+        if (
+            not isinstance(job, dict)
+            or {"if", "continue-on-error", "needs"} & job.keys()
+        ):
+            continue
+        defaults = [
+            d.get("run")
+            for d in (doc.get("defaults"), job.get("defaults"))
+            if isinstance(d, dict)
+        ]
+        if any(isinstance(d, dict) and "working-directory" in d for d in defaults):
+            continue
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            if (
+                isinstance(step, dict)
+                and step.get("run") in commands
+                and not {"if", "continue-on-error", "working-directory"} & step.keys()
+            ):
+                return []
+    return finding
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     paths, generated = repository_files(root)
@@ -557,6 +619,7 @@ def main() -> int:
         sentinel_findings(root, [p for p in paths if p not in generated])
         + shim_findings(root, paths, generated)
         + workflow_findings(root, paths)
+        + cloud_leak_ci_findings(root, paths)
     )
     for path, line, category, detail in sorted(findings):
         sys.stdout.write(f"{path}:{line}: {category}: {detail}\n")
@@ -695,6 +758,28 @@ count = 0 | if ready: |     count += 1
         self.assertEqual(run.returncode, code, run.stdout)
         for text in expected:
             self.assertIn(text, run.stdout)
+
+    def test_cloud_leak_lint_runs_on_every_pull_request(self) -> None:
+        flow = "packages/verify/src/cloud-leak.ts"
+        base = {flow: "export {};\n", "packages/verify/src/cli.ts": "export {};\n"}
+
+        def repo(trigger: str, step: str = "./verify deploy --static --json"):
+            return {
+                **base,
+                ".github/workflows/verify.yml": f"on:\n{trigger}jobs:\n  verify:\n    steps:\n      - run: {step}\n",
+            }
+
+        self.repo(repo("  pull_request:\n"), 0)
+        for files in (
+            repo("  pull_request:\n    paths: [backend/**]\n"),
+            repo("  pull_request:\n    paths-ignore: [infra/**]\n"),
+            repo("  pull_request:\n    branches: [release]\n"),
+            repo("  push:\n"),
+            repo("  pull_request:\n", "./verify backend --json"),
+            repo("  pull_request:\n", "./verify deploy --static\n        if: false"),
+            base,
+        ):
+            self.repo(files, 1, "path-filter", "every pull request")
 
     def test_repository_runs(self) -> None:
         self.assertTrue(python_shim(b"from pkg.mod import A\n\n__all__ = ['A']\n"))
