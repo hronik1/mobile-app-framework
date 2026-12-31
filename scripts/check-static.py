@@ -135,13 +135,82 @@ def ts_ternary_coerces(node: Node) -> bool:
     return truthy and is_sentinel(yes) and same_value(expr, no)
 
 
+def ts_assignments(node: Node) -> list[tuple[bytes, Node]]:
+    out: list[tuple[bytes, Node]] = []
+    for n in walk(node):
+        if n.type in {"variable_declarator", "assignment_expression"}:
+            left = n.child_by_field_name(
+                "name" if n.type == "variable_declarator" else "left"
+            )
+            right = n.child_by_field_name(
+                "value" if n.type == "variable_declarator" else "right"
+            )
+            if left is not None and right is not None:
+                out.append((left.text, right))
+    return out
+
+
+def uses(tested: str, text: str) -> bool:
+    return (
+        re.search(r"(?<![\w$.])" + re.escape(tested) + r"(?![\w$])", text) is not None
+    )
+
+
+def ts_statement_coerces(node: Node) -> bool:
+    c = node.child_by_field_name("condition")
+    tested = ts_missing_test(c) if c is not None else None
+    if tested is None:
+        return False
+    expr, missing = tested
+    branches = [
+        (node.child_by_field_name("consequence"), missing),
+        (node.child_by_field_name("alternative"), not missing),
+    ]
+    prev = node.prev_named_sibling
+    while prev is not None and prev.type == "comment":
+        prev = prev.prev_named_sibling
+    initial: set[bytes] = set()
+    if prev is not None and prev.type in {
+        "lexical_declaration",
+        "variable_declaration",
+        "expression_statement",
+    }:
+        initial = {name for name, value in ts_assignments(prev) if is_sentinel(value)}
+    for branch, absent in branches:
+        if branch is None:
+            continue
+        for name, value in ts_assignments(branch):
+            if absent and name.decode() == expr and is_sentinel(value):
+                return True
+            if not absent and name in initial and uses(expr, value.text.decode()):
+                return True
+    return False
+
+
+def ts_optional_number(node: Node) -> bool:
+    if node.type != "call_expression":
+        return False
+    fn = node.child_by_field_name("function")
+    args = node.child_by_field_name("arguments")
+    if (
+        fn is None
+        or args is None
+        or fn.text not in {b"Number", b"parseInt", b"Number.parseInt"}
+    ):
+        return False
+    values = [a for a in args.named_children if a.type != "comment"]
+    return bool(values) and any(n.type == "optional_chain" for n in walk(values[0]))
+
+
 def ts_sentinel_findings(path: str, source: bytes) -> list[Finding]:
     root = Parser(TSX if path.endswith("x") else TYPESCRIPT).parse(source).root_node
     if root.has_error:
         return [(path, 1, "parse", "cannot parse, so sentinel coercions may be hidden")]
     findings: list[Finding] = []
     for node in walk(root):
-        bad = node.type == "ternary_expression" and ts_ternary_coerces(node)
+        bad = (node.type == "ternary_expression" and ts_ternary_coerces(node)) or (
+            node.type == "if_statement" and ts_statement_coerces(node)
+        )
         if node.type in {"binary_expression", "augmented_assignment_expression"}:
             op = node.child_by_field_name("operator")
             right = node.child_by_field_name("right")
@@ -152,6 +221,9 @@ def ts_sentinel_findings(path: str, source: bytes) -> list[Finding]:
                 ) or (op.text in {b"??", b"??="} and is_sentinel(right))
         if bad:
             detail = "fallbacks to empty values or 0 coerce a missing value"
+            findings.append((path, node.start_point[0] + 1, "sentinel", detail))
+        if ts_optional_number(node):
+            detail = "numeric conversion of an optional-chained value can produce NaN; check for a missing value first"
             findings.append((path, node.start_point[0] + 1, "sentinel", detail))
     return findings
 
@@ -176,6 +248,52 @@ def py_missing_test(test: ast.expr) -> tuple[ast.expr | None, bool]:
                     return b, isinstance(op, (ast.Is, ast.Eq))
         return None, False
     return test, False
+
+
+def py_assignments(nodes: list[ast.stmt]) -> list[tuple[str, ast.expr]]:
+    out: list[tuple[str, ast.expr]] = []
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            out += [(ast.unparse(t), n.value) for t in n.targets]
+        elif isinstance(n, ast.AnnAssign) and n.value is not None:
+            out.append((ast.unparse(n.target), n.value))
+    return out
+
+
+def py_statement_lines(tree: ast.AST) -> list[int]:
+    lines: list[int] = []
+    for parent in ast.walk(tree):
+        for _, body in ast.iter_fields(parent):
+            if not isinstance(body, list):
+                continue
+            for i, node in enumerate(body):
+                if not isinstance(node, ast.If):
+                    continue
+                tested, missing = py_missing_test(node.test)
+                if tested is None:
+                    continue
+                expr = ast.unparse(tested)
+                initial = {
+                    name
+                    for name, value in py_assignments(body[max(0, i - 1) : i])
+                    if py_empty(value, True)
+                }
+                bad = any(
+                    (absent and name == expr and py_empty(value, True))
+                    or (
+                        not absent
+                        and name in initial
+                        and uses(expr, ast.unparse(value))
+                    )
+                    for branch, absent in (
+                        (node.body, missing),
+                        (node.orelse, not missing),
+                    )
+                    for name, value in py_assignments(branch)
+                )
+                if bad:
+                    lines.append(node.lineno)
+    return lines
 
 
 def py_sentinel_findings(path: str, source: bytes) -> list[Finding]:
@@ -207,6 +325,7 @@ def py_sentinel_findings(path: str, source: bytes) -> list[Finding]:
             )
         if bad:
             lines.append(line)
+    lines += py_statement_lines(tree)
     detail = "fallbacks to empty values or 0 coerce a missing value"
     return [(path, line, "sentinel", detail) for line in lines]
 
@@ -476,6 +595,9 @@ class StaticCheckTest(unittest.TestCase):
     def check(self, path: str, blob: str, expected: list[str]) -> None:
         for source in blob.strip().splitlines():
             with self.subTest(source=source):
+                source = (
+                    "\n".join(source.split(" | ")) if path.endswith(".py") else source
+                )
                 self.assertEqual(scan(path, source), expected)
 
     def test_sentinels_fail(self) -> None:
@@ -494,6 +616,16 @@ const a = value !== undefined ? value : '';
 const a = value == null ? 0 : value;
 const a = value ? "" : value;
 const a = !value ? "" : value;
+const a = Number(match?.[1]);
+const a = parseInt(x?.y, 10);
+const a = Number.parseInt(x?.y.trim(), 10);
+const a = Number(x?.[y]);
+let x = ""; if (y !== undefined) x = y;
+let x = 0; if (y !== null) { x = y; }
+x = ""; if (y === undefined) { throw new Error("missing"); } else { x = y.trim(); }
+if (x === undefined) x = "";
+if (!x) { x = 0; }
+let n = 0; if (y) n = y;
 """,
             ["sentinel"],
         )
@@ -507,6 +639,10 @@ name = data.get('name', '')
 name = "" if raw is None else raw
 name = raw if raw is not None else ''
 count = 0 if raw is None else raw
+if x is None: x = ""
+if not x: |     x = 0
+x = "" | if y is not None: |     x = y
+x = 0 | if y is None: |     raise ValueError("missing") | else: |     x = y
 """,
             ["sentinel"],
         )
@@ -522,6 +658,19 @@ const a = count ?? 0.5;
 const a = flag ? "a" : "b";
 const a = ok ? 1 : 0;
 const a = rows.length === 0 ? 0 : sum / rows.length;
+const a = Number(match[1]);
+const a = parseInt(x.y, 10);
+const a = Number("?.");
+const a = String(x?.y);
+const a = Number.isInteger(x?.y);
+let x = ""; if (y !== undefined) z = y;
+let x = "default"; if (y !== undefined) x = y;
+let count = 0; if (ready) count += 1;
+if (x === undefined) throw new Error("missing x");
+if (x === undefined) { throw new Error("missing x"); } else { x = ""; }
+let x = ""; if (y !== undefined) x = other.y;
+if (x === undefined) x = fallback;
+if (x !== undefined) x = x.trim();
 """,
             [],
         )
@@ -532,6 +681,11 @@ name = data.get("name", "unknown")
 text = 'or ""'
 code = 1 if report else 0
 label = "a" if flag else "b"
+if x is None: |     raise ValueError("missing x")
+if x is not None: |     x = ""
+x = "default" | if y is not None: |     x = y
+x = "" | if y is not None: |     z = y
+count = 0 | if ready: |     count += 1
 """,
             [],
         )

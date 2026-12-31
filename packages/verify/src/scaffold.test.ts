@@ -28,6 +28,8 @@ describe("copier scaffold", () => {
 	test("parses copier answers, including quoted values and booleans", () => {
 		const answers = parseAnswers("_commit: 533fcbc\nproject_name: Scaffold Probe\nproject_slug: 'it''s'\nweb: false\n");
 		expect(answers).toEqual({ _commit: "533fcbc", project_name: "Scaffold Probe", project_slug: "it's", web: "false" });
+		expect(parseAnswers("project_name: ''").project_name).toBe("");
+		expect(() => parseAnswers("project_name:")).toThrow(".copier-answers.yml: project_name has no value");
 	});
 	test("parses the framework.yml feature map", () => {
 		expect(parseFeatures("# comment\nfeatures: { web: false, push: none, llm: llama.rn }\n")).toEqual({

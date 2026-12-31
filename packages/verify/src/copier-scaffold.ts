@@ -31,12 +31,13 @@ export function parseAnswers(text: string): Record<string, string> {
 	for (const line of text.split("\n")) {
 		const match = /^([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*))?$/.exec(line);
 		if (!match) continue;
-		let value = "";
-		if (match[2] !== undefined) value = match[2].trim();
-		if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
-		else if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = JSON.parse(value) as string;
 		const key = match[1];
 		if (key === undefined) throw new SetupError("answers line has no key");
+		const raw = match[2];
+		if (raw === undefined) throw new SetupError(`.copier-answers.yml: ${key} has no value`);
+		let value = raw.trim();
+		if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
+		else if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = JSON.parse(value) as string;
 		values[key] = value;
 	}
 	return values;
