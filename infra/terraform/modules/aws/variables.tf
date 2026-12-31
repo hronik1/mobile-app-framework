@@ -1,5 +1,4 @@
 variable "region" { type = string }
-
 variable "size" {
   type = string
   validation {
@@ -15,9 +14,7 @@ variable "arch" {
   }
 }
 variable "ssh_public_keys" { type = list(string) }
-
 variable "dns_zone" { type = string }
-
 variable "dns_name" {
   type    = string
   default = null

@@ -1,3 +1,5 @@
+# RFC 0001 v1 omits VPC flow logs
+#trivy:ignore:AVD-AWS-0178
 resource "aws_vpc" "this" {
   cidr_block           = "10.42.0.0/16"
   enable_dns_support   = true
@@ -49,7 +51,6 @@ resource "aws_vpc_security_group_ingress_rule" "in" {
   referenced_security_group_id = each.value.self ? aws_security_group.node.id : null
   tags                         = local.tags
 }
-
 # external: nodes must reach the internet to install k3s, pull images, and call AWS APIs; Trivy AWS-0104 flags any unrestricted egress
 # trivy:ignore:AVD-AWS-0104
 resource "aws_vpc_security_group_egress_rule" "all" {

@@ -26,7 +26,6 @@ locals {
   ))
 }
 resource "random_id" "suffix" { byte_length = 4 }
-
 resource "random_password" "k3s_token" {
   length  = 48
   special = false
@@ -35,7 +34,6 @@ data "aws_ssm_parameter" "ubuntu" {
   name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/${var.arch}/hvm/ebs-gp3/ami-id"
 }
 data "aws_availability_zones" "available" { state = "available" }
-
 data "aws_route53_zone" "this" {
   name         = var.dns_zone
   private_zone = false

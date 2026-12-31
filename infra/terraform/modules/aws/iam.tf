@@ -22,7 +22,13 @@ resource "aws_s3_object" "oidc_jwks" {
   content_type  = "application/json"
   cache_control = "max-age=300"
   content       = data.external.jwks.result.jwks
-  tags          = local.tags
+  lifecycle {
+    precondition {
+      condition     = jsondecode(data.external.jwks.result.jwks).keys[0].kid == data.external.kid_check.result.kid
+      error_message = "published JWKS kid must equal base64url(sha256(DER SPKI public key))"
+    }
+  }
+  tags = local.tags
 }
 resource "aws_s3_bucket_policy" "oidc" {
   bucket = aws_s3_bucket.this["oidc"].id
@@ -33,14 +39,13 @@ resource "aws_s3_bucket_policy" "oidc" {
       { Sid = "DenyInsecureTransport", Effect = "Deny", Action = ["s3:*"], Resource = [aws_s3_bucket.this["oidc"].arn, "${aws_s3_bucket.this["oidc"].arn}/*"], Principal = "*", Condition = { Bool = { "aws:SecureTransport" = "false" } } },
     ]
   })
-  depends_on = [aws_s3_bucket_public_access_block.this["oidc"]]
+  depends_on = [aws_s3_bucket_public_access_block.oidc]
 }
 resource "aws_iam_openid_connect_provider" "cluster" {
   url            = local.oidc_issuer
   client_id_list = ["sts.amazonaws.com"]
   tags           = local.tags
   depends_on     = [aws_s3_object.oidc_discovery, aws_s3_object.oidc_jwks, aws_s3_bucket_policy.oidc]
-
   lifecycle { prevent_destroy = var.deletion_protection }
 }
 locals {
@@ -61,7 +66,7 @@ locals {
     ] })
     cnpg-backup = jsonencode({ Version = "2012-10-17", Statement = [
       { Sid = "ListBackups", Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketLocation"], Resource = [local.data_arn], Condition = { StringLike = { "s3:prefix" = ["backups/", "backups/*"] } } },
-      { Sid = "WriteBackups", Effect = "Allow", Action = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource = ["${local.data_arn}/backups/*"] },
+      { Sid = "WriteBackups", Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource = ["${local.data_arn}/backups/*"] },
       { Sid = "DenyUploads", Effect = "Deny", Action = ["s3:*"], Resource = ["${local.data_arn}/uploads", "${local.data_arn}/uploads/*"] },
     ] })
   }
@@ -89,4 +94,8 @@ resource "aws_iam_instance_profile" "node" {
   name = "${var.cluster_name}-node"
   role = aws_iam_role.node.name
   tags = local.tags
+}
+data "external" "kid_check" {
+  program = ["bash", "${path.module}/kid-check.sh"]
+  query   = { public_key_pem = tls_private_key.service_account.public_key_pem }
 }

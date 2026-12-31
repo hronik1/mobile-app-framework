@@ -55,18 +55,15 @@ resource "aws_instance" "server" {
     ["--CLOUDINIT--"],
   )))
   user_data_replace_on_change = true
-
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
   }
-
   root_block_device {
     encrypted   = true
     volume_type = "gp3"
   }
-
   volume_tags = local.tags
   tags        = merge(local.tags, { Name = "${var.cluster_name}-server", role = "server" })
 }
@@ -85,18 +82,15 @@ resource "aws_instance" "agent" {
     ["--CLOUDINIT--"],
   )))
   user_data_replace_on_change = true
-
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
   }
-
   root_block_device {
     encrypted   = true
     volume_type = "gp3"
   }
-
   volume_tags = local.tags
   tags        = merge(local.tags, { Name = "${var.cluster_name}-agent-${count.index + 1}", role = "agent" })
 }
@@ -111,6 +105,5 @@ resource "aws_route53_record" "this" {
   type    = "A"
   ttl     = 60
   records = [aws_eip.server.public_ip]
-
   lifecycle { prevent_destroy = var.deletion_protection }
 }
