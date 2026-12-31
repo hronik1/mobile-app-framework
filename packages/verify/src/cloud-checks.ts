@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isRecord } from "./deploy-checks";
 import { SetupError } from "./errors";
 
@@ -19,32 +19,37 @@ function fields(section: string, value: unknown, withRequired: boolean): Field[]
 	});
 }
 
-export function renderContract(source: string): string {
+const CONTRACT_TEMPLATE = "packages/verify/templates/CONTRACT.md.tmpl";
+
+function loadContractTemplate(): string {
+	try {
+		return readFileSync(new URL("../templates/CONTRACT.md.tmpl", import.meta.url), "utf8");
+	} catch (error) {
+		throw new SetupError(`cannot read ${CONTRACT_TEMPLATE}: ${String(error)}`);
+	}
+}
+
+export function renderContract(source: string, template: string = loadContractTemplate()): string {
+	for (const placeholder of ["{{inputs}}", "{{outputs}}"]) {
+		if (!template.includes(placeholder)) throw new SetupError(`${CONTRACT_TEMPLATE} is missing placeholder ${placeholder}`);
+	}
 	const parsed: unknown = Bun.YAML.parse(source);
 	if (!isRecord(parsed)) throw new SetupError(`${CONTRACT} is not a YAML mapping`);
 	const inputs = fields("inputs", parsed.inputs, true);
 	const outputs = fields("outputs", parsed.outputs, false);
 	const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
-	return [
-		"# Cloud module contract",
-		"",
-		"Generated from `contract.yaml`. Do not edit.",
-		"",
-		"A new cloud goes in a sibling `modules/<cloud>/` that passes the same contract test and `./verify cloud` on that cloud before it counts as supported.",
-		"",
-		"## Inputs",
-		"",
-		"| Name | Type | Required | Description |",
-		"| --- | --- | --- | --- |",
-		...inputs.map((f) => `| \`${f.name}\` | \`${cell(f.type)}\` | ${f.required ? "yes" : "no"} | ${cell(f.description)} |`),
-		"",
-		"## Outputs",
-		"",
-		"| Name | Type | Description |",
-		"| --- | --- | --- |",
-		...outputs.map((f) => `| \`${f.name}\` | \`${cell(f.type)}\` | ${cell(f.description)} |`),
-		"",
-	].join("\n");
+	const inputRows = inputs
+		.map((f) => `| \`${f.name}\` | \`${cell(f.type)}\` | ${f.required ? "yes" : "no"} | ${cell(f.description)} |`)
+		.join("\n");
+	const outputRows = outputs.map((f) => `| \`${f.name}\` | \`${cell(f.type)}\` | ${cell(f.description)} |`).join("\n");
+	return template.replace(
+		/^[{][{](inputs|outputs)[}][}]\n|[{][{](inputs|outputs)[}][}]/gm,
+		(_match, lineSection: string | undefined, inlineSection: string | undefined) => {
+			const value = lineSection === "inputs" || inlineSection === "inputs" ? inputRows : outputRows;
+			if (lineSection === undefined) return value;
+			return value.length === 0 ? value : `${value}\n`;
+		},
+	);
 }
 
 export async function contractFreshness(root: string): Promise<string[]> {

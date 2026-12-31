@@ -1,6 +1,8 @@
 import importlib.util
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -77,6 +79,114 @@ class GeneratorTemplates(unittest.TestCase):
             "scripts/new-resource",
         ]:
             self.assertFalse(gt.in_scope(path), path)
+
+    def test_typescript_scope(self) -> None:
+        for path in [
+            "packages/verify/src/cloud-checks.ts",
+            "packages/verify/src/nested/render.ts",
+            "packages/tokens/src/generate.ts",
+            "scripts/generate.ts",
+        ]:
+            self.assertTrue(gt.ts_in_scope(path), path)
+        for path in [
+            "packages/verify/src/cloud.test.ts",
+            "packages/verify/src/cloud.spec.ts",
+            "packages/verify/src/tests/render.ts",
+            "packages/verify/src/types.d.ts",
+            "mobile/src/render.ts",
+        ]:
+            self.assertFalse(gt.ts_in_scope(path), path)
+
+    def test_rejects_typescript_document_builders(self) -> None:
+        arrays = [
+            """[
+  "# Cloud module contract",
+  "",
+  ...items.map((item) => item.name),
+].join("\\n");""",
+            """[
+  "## Outputs",
+  "text",
+].join('\\n');""",
+            """[
+  "| Name | Type |",
+  "| --- | --- |",
+].join("\\n");""",
+            """const lines = [
+  "import os",
+  "def main(): pass",
+];
+const result = lines.join("\\n");""",
+        ]
+        for source in arrays:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    gt.ts_findings("packages/verify/src/render.ts", source.encode()),
+                    [1],
+                )
+
+    def test_allows_typescript_templates_and_diagnostics(self) -> None:
+        sources = [
+            """const doc = template.replace("{{inputs}}", inputRows);""",
+            """const errors = [
+  "missing name",
+  "invalid type from input",
+  ...failures,
+].join("\\n");""",
+            """const names = [
+  "first",
+  "second",
+].join(", ");""",
+            """const errors = [
+  report("# missing"),
+  report("failed"),
+].join("\\n");""",
+            """// [
+//   "# Cloud module contract",
+// ].join("\\n");""",
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    gt.ts_findings("packages/verify/src/render.ts", source.encode()),
+                    [],
+                )
+
+    def test_cli_rejects_inline_contract_and_accepts_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            target = root / "packages/verify/src/cloud-checks.ts"
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                "const doc = [\n"
+                '  "# Cloud module contract",\n'
+                '  "",\n'
+                '  "## Inputs",\n'
+                '  "| --- | --- |",\n'
+                '].join("\\n");\n'
+            )
+
+            def run() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [sys.executable, str(SCRIPT)],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            failed = run()
+            self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+            self.assertIn(
+                "packages/verify/src/cloud-checks.ts:1: [generator-template]",
+                failed.stdout,
+            )
+            shutil.copyfile(
+                SCRIPT.parent.parent / "packages/verify/src/cloud-checks.ts", target
+            )
+            passed = run()
+            self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
 
     def test_current_repo_has_no_findings(self) -> None:
         result = subprocess.run(

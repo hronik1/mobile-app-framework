@@ -1,0 +1,16 @@
+# llm-eval {{model}}
+
+- model: {{model}}
+- quantization: {{quantization}}
+- sha256: {{sha256}}
+- model file size: {{modelBytes}} bytes
+- seed: {{seed}}
+- git sha: {{gitSha}}
+- tokens per second: {{tokensPerSecond}}
+- time to first token: {{timeToFirstTokenMs}} ms
+- peak memory: {{peakMemoryMb}} MB
+{{promptVersions}}
+
+| Task | Cases | Check | Pass rate | Bar | Baseline | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+{{rows}}

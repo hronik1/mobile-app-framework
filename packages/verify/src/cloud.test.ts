@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runProbes } from "./cloud";
@@ -69,12 +69,39 @@ describe("contract", () => {
 		writeFileSync(join(root, "infra/terraform/contract/contract.yaml"), source);
 		expect(await contractFreshness(root)).toEqual([`${CONTRACT_DOC} is missing; generate it from infra/terraform/contract/contract.yaml`]);
 		const doc = renderContract(source);
-		expect(doc).toContain("| `region` | `string` | yes | Cloud region |");
-		expect(doc).toContain("| `node_ip` | `string` | Public node address |");
+		expect(doc).toBe(
+			`# Cloud module contract
+
+Generated from \`contract.yaml\`. Do not edit.
+
+A new cloud goes in a sibling \`modules/<cloud>/\` that passes the same contract test and \`./verify cloud\` on that cloud before it counts as supported.
+
+## Inputs
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| \`region\` | \`string\` | yes | Cloud region |
+
+## Outputs
+
+| Name | Type | Description |
+| --- | --- | --- |
+| \`node_ip\` | \`string\` | Public node address |
+`,
+		);
 		writeFileSync(join(root, CONTRACT_DOC), doc);
 		expect(await contractFreshness(root)).toEqual([]);
 		writeFileSync(join(root, CONTRACT_DOC), `${doc}stale\n`);
 		expect(await contractFreshness(root)).toEqual([`${CONTRACT_DOC} is stale; regenerate it from infra/terraform/contract/contract.yaml`]);
+	});
+
+	test("names a missing contract template placeholder", () => {
+		const template = readFileSync(new URL("../templates/CONTRACT.md.tmpl", import.meta.url), "utf8");
+		for (const placeholder of ["{{inputs}}", "{{outputs}}"]) {
+			expect(() => renderContract(source, template.replace(placeholder, ""))).toThrow(
+				`packages/verify/templates/CONTRACT.md.tmpl is missing placeholder ${placeholder}`,
+			);
+		}
 	});
 
 	test("names a missing contract field", () => {

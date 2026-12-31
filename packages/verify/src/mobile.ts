@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { checkMaestroFlows } from "../../../mobile/scripts/maestro-flows";
 import { Stack } from "./compose";
 import { SetupError } from "./errors";
@@ -11,26 +12,7 @@ const SUPPORTED_MIN_VERSION = "1.0.0";
 const UPGRADE_MIN_VERSION = "99.0.0";
 const DEVICE_API_PORT = 8000;
 
-const PORT_PROXY = [
-	"import socket, sys, threading",
-	"def pipe(a, b):",
-	"    try:",
-	"        while data := a.recv(65536): b.sendall(data)",
-	"    except OSError: pass",
-	"    finally:",
-	"        for s in (a, b):",
-	"            try: s.shutdown(socket.SHUT_RDWR)",
-	"            except OSError: pass",
-	"server = socket.create_server(('127.0.0.1', int(sys.argv[1])))",
-	"print('ready', flush=True)",
-	"while True:",
-	"    client, _ = server.accept()",
-	"    try: upstream = socket.create_connection(('127.0.0.1', int(sys.argv[2])))",
-	"    except OSError:",
-	"        client.close()",
-	"        continue",
-	"    for x, y in ((client, upstream), (upstream, client)): threading.Thread(target=pipe, args=(x, y), daemon=True).start()",
-].join("\n");
+const PORT_PROXY = readFileSync(new URL("../templates/port-proxy.py.tmpl", import.meta.url), "utf8").replace(/\n$/, "");
 
 export type DeviceProbe = {
 	maestro: boolean;
