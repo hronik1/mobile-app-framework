@@ -1,0 +1,90 @@
+#cloud-config
+disable_root: true
+ssh_pwauth: false
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    owner: root:root
+    permissions: "0600"
+    content: |
+      token: ${jsonencode(k3s_token)}
+%{ if role == "server" }
+      write-kubeconfig-mode: "0600"
+      secrets-encryption: true
+      disable:
+        - servicelb
+      tls-san: ${jsonencode(tls_sans)}
+%{ endif }
+%{ if role == "agent" }
+      server: ${jsonencode(server_url)}
+%{ endif }
+%{ if role == "server" && oidc_issuer_url != null }
+  - path: /etc/rancher/k3s/config.yaml.d/10-oidc.yaml
+    owner: root:root
+    permissions: "0600"
+    content: |
+      kube-apiserver-arg+:
+        - ${jsonencode("service-account-issuer=${oidc_issuer_url}")}
+        - "service-account-issuer=https://kubernetes.default.svc.cluster.local"
+        - ${jsonencode("service-account-jwks-uri=${oidc_issuer_url}/openid/v1/jwks")}
+%{ endif }
+%{ if role == "server" }
+  - path: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: traefik
+        namespace: kube-system
+      spec:
+        valuesContent: |-
+          deployment:
+            kind: DaemonSet
+          service:
+            spec:
+              type: ClusterIP
+          ports:
+            web:
+              hostPort: 80
+            websecure:
+              hostPort: 443
+%{ endif }
+  - path: /usr/local/sbin/install-k3s
+    owner: root:root
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+
+%{ if role != "server" && role != "agent" }
+${parseint("cloud-init: missing or invalid role (expected server or agent)", 10)}
+%{ endif }
+%{ if k3s_token == null || trimspace(k3s_token) == "" }
+${parseint("cloud-init: missing or invalid k3s_token", 10)}
+%{ endif }
+%{ if k3s_version == null ? true : !can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+\\+k3s[0-9]+$", k3s_version)) }
+${parseint("cloud-init: missing or invalid k3s_version (expected an exact k3s release)", 10)}
+%{ endif }
+%{ if role == "agent" ? (server_url == null ? true : !can(regex("^https://[^[:space:]]+$", server_url))) : false }
+${parseint("cloud-init: missing or invalid server_url (expected an HTTPS URL)", 10)}
+%{ endif }
+%{ if role == "server" ? length(tls_sans) == 0 : false }
+${parseint("cloud-init: missing or invalid tls_sans", 10)}
+%{ endif }
+%{ if oidc_issuer_url != null ? (!can(regex("^https://[^[:space:]]+$", oidc_issuer_url)) || endswith(oidc_issuer_url, "/")) : false }
+${parseint("cloud-init: missing or invalid oidc_issuer_url (expected an HTTPS URL without a trailing slash)", 10)}
+%{ endif }
+
+      installer=$(mktemp)
+      trap 'rm -f "$installer"' EXIT
+      export INSTALL_K3S_VERSION=${k3s_version == null ? "''" : jsonencode(k3s_version)}
+      curl -fsSL --retry 5 -o "$installer" "https://raw.githubusercontent.com/k3s-io/k3s/$INSTALL_K3S_VERSION/install.sh"
+      INSTALL_K3S_EXEC=${role == "agent" ? "agent" : "server"} sh "$installer"
+
+runcmd:
+  - [/usr/local/sbin/install-k3s]
