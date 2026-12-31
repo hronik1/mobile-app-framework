@@ -31,8 +31,28 @@ describe("checkSingleDeployDriver", () => {
 		expect(checkSingleDeployDriver(root)).toEqual([]);
 		mkdirSync(join(root, "ops/deploy/drivers/actions-argo"));
 		expect(checkSingleDeployDriver(root)).toEqual([]);
-		rmSync(join(root, "framework.yml"));
+	});
+
+	test("passes without drivers or a declared deploy driver", () => {
+		mkdirSync(join(root, "ops/deploy/drivers"), { recursive: true });
 		expect(checkSingleDeployDriver(root)).toEqual([]);
+		put("framework.yml", "features: {}");
+		expect(checkSingleDeployDriver(root)).toEqual([]);
+	});
+
+	test("fails naming the driver when framework.yml is missing", () => {
+		mkdirSync(join(root, "ops/deploy/drivers/actions-argo"), { recursive: true });
+		expect(checkSingleDeployDriver(root)).toEqual(["framework.yml missing; cannot match driver actions-argo"]);
+	});
+
+	test("fails when a driver exists and framework.yml does not declare a valid features.deploy_driver", () => {
+		mkdirSync(join(root, "ops/deploy/drivers/actions-argo"), { recursive: true });
+		put("framework.yml", "features: {}");
+		expect(checkSingleDeployDriver(root)).toEqual(["framework.yml: features.deploy_driver is missing; cannot match driver actions-argo"]);
+		put("framework.yml", 'features: { deploy_driver: "" }');
+		expect(checkSingleDeployDriver(root)).toEqual(['framework.yml: features.deploy_driver must be a non-empty string, got ""']);
+		put("framework.yml", "features: { deploy_driver: null }");
+		expect(checkSingleDeployDriver(root)).toEqual(["framework.yml: features.deploy_driver must be a non-empty string, got null"]);
 	});
 
 	test("fails naming every driver when there are several", () => {
@@ -40,6 +60,7 @@ describe("checkSingleDeployDriver", () => {
 		mkdirSync(join(root, "ops/deploy/drivers/octopus"), { recursive: true });
 		expect(checkSingleDeployDriver(root)).toEqual([
 			"ops/deploy/drivers: expected at most one deploy driver, found 2: actions-argo, octopus",
+			"framework.yml missing; cannot match driver actions-argo, octopus",
 		]);
 	});
 
@@ -80,6 +101,37 @@ describe("checkDeployWorkflows", () => {
 		]);
 		workflow("deploy-status.yaml", [{ run: "./deploy status prod" }]);
 		expect(checkDeployWorkflows(root)).toEqual([]);
+	});
+
+	test("accepts allowlisted checkout, runtime setup, and OIDC actions with tags or commit SHAs", () => {
+		workflow("deploy.yml", [
+			{ uses: "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683" },
+			{ uses: "oven-sh/setup-bun@v2.2.0" },
+			{ parallel: [{ uses: "astral-sh/setup-uv@v10.3.2" }, { uses: "aws-actions/configure-aws-credentials@v5" }] },
+			{ run: "./deploy status ci" },
+		]);
+		expect(checkDeployWorkflows(root)).toEqual([]);
+	});
+
+	test("rejects actions outside the allowlist", () => {
+		workflow("deploy.yaml", [{ name: "Release", uses: "some-org/deploy-action@v1" }]);
+		expect(checkDeployWorkflows(root)).toEqual([
+			'.github/workflows/deploy.yaml: job release: step Release: action "some-org/deploy-action@v1" is not allowed; allowed actions are actions/checkout, oven-sh/setup-bun, astral-sh/setup-uv, aws-actions/configure-aws-credentials (with @ref)',
+		]);
+		for (const uses of [
+			"actions/checkout",
+			"actions/checkout@",
+			"actions/checkout-evil@v1",
+			"actions/checkout/subpath@v1",
+			"actions/checkout@v1@v2",
+			"./.github/actions/deploy",
+			"docker://alpine:latest",
+		]) {
+			workflow("deploy.yml", [{ parallel: [{ uses }] }]);
+			expect(checkDeployWorkflows(root).join("\n")).toContain("is not allowed");
+		}
+		workflow("deploy.yml", [{ run: "./deploy status ci", uses: "some-org/deploy-action@v1" }]);
+		expect(checkDeployWorkflows(root).join("\n")).toContain("expected only one of run, uses, or parallel");
 	});
 
 	test("rejects forbidden commands and names the workflow, job, and step", () => {
@@ -171,4 +223,18 @@ test("checkDeployPackageTypes reports type errors", async () => {
 	expect(problems.join("\n")).toContain("Type 'string' is not assignable to type 'number'.");
 	put("packages/deploy/src/cli.ts", "export const value: number = 1;");
 	expect(await checkDeployPackageTypes(root, join(root, "deploy.log"))).toEqual([]);
+}, 30000);
+
+test("checkDeployPackageTypes reports type errors when only a driver has TypeScript", async () => {
+	put("packages/deploy/tsconfig.json", readFileSync(join(import.meta.dir, "../../deploy/tsconfig.json"), "utf8"));
+	mkdirSync(join(root, "packages/deploy/src"), { recursive: true });
+	put("ops/deploy/drivers/actions-argo/index.ts", 'export const value: number = "wrong";');
+	symlinkSync(join(import.meta.dir, "../../../node_modules"), join(root, "node_modules"));
+	const log = join(root, "deploy.log");
+	const problems = await checkDeployPackageTypes(root, log);
+	expect(problems).toHaveLength(1);
+	expect(problems.join("\n")).toContain("ops/deploy/drivers/actions-argo/index.ts");
+	expect(problems.join("\n")).toContain("Type 'string' is not assignable to type 'number'.");
+	put("ops/deploy/drivers/actions-argo/index.ts", "export const value: number = 1;");
+	expect(await checkDeployPackageTypes(root, log)).toEqual([]);
 }, 30000);

@@ -170,12 +170,20 @@ export function checkSingleDeployDriver(root: string): string[] {
 		try {
 			lstatSync(join(root, "framework.yml"));
 		} catch (error) {
-			if (isMissing(error)) return problems;
+			if (isMissing(error)) {
+				if (drivers.length > 0) problems.push(`framework.yml missing; cannot match driver ${drivers.join(", ")}`);
+				return problems;
+			}
 			throw new Error(`framework.yml: ${message(error)}`);
 		}
 		const config = readYamlMapping(root, "framework.yml");
 		if (!isRecord(config.features)) throw new Error("framework.yml: expected a top-level features map");
-		if (!Object.hasOwn(config.features, "deploy_driver")) return problems;
+		if (!Object.hasOwn(config.features, "deploy_driver")) {
+			if (drivers.length > 0) {
+				problems.push(`framework.yml: features.deploy_driver is missing; cannot match driver ${drivers.join(", ")}`);
+			}
+			return problems;
+		}
 		const declared = config.features.deploy_driver;
 		if (typeof declared !== "string" || declared.trim() === "") {
 			problems.push(`framework.yml: features.deploy_driver must be a non-empty string, got ${JSON.stringify(declared)}`);
@@ -299,16 +307,33 @@ function defaultRun(value: unknown, where: string): Record<string, unknown> {
 	return value.run;
 }
 
+const ALLOWED_DEPLOY_ACTIONS = ["actions/checkout", "oven-sh/setup-bun", "astral-sh/setup-uv", "aws-actions/configure-aws-credentials"];
+
 function checkSteps(steps: unknown, where: string, defaults: Record<string, unknown>): string[] {
 	if (!Array.isArray(steps)) throw new Error(`${where}: steps must be a list`);
 	return steps.flatMap((step: unknown, index: number) =>
 		collect(() => {
 			const location = `${where}: step ${isRecord(step) && typeof step.name === "string" ? step.name : String(index)}`;
 			if (!isRecord(step)) throw new Error(`${location}: expected a mapping`);
+			if (["run", "uses", "parallel"].filter((key) => Object.hasOwn(step, key)).length > 1) {
+				throw new Error(`${location}: expected only one of run, uses, or parallel`);
+			}
 			if (Object.hasOwn(step, "parallel")) return checkSteps(step.parallel, location, defaults);
 			if (!Object.hasOwn(step, "run")) {
 				if (typeof step.uses !== "string") throw new Error(`${location}: expected run or uses`);
-				return [];
+				const [action, ref, ...extra] = step.uses.split("@");
+				if (
+					action !== undefined &&
+					ALLOWED_DEPLOY_ACTIONS.includes(action) &&
+					ref !== undefined &&
+					ref.trim() !== "" &&
+					extra.length === 0
+				) {
+					return [];
+				}
+				return [
+					`${location}: action ${JSON.stringify(step.uses)} is not allowed; allowed actions are ${ALLOWED_DEPLOY_ACTIONS.join(", ")} (with @ref)`,
+				];
 			}
 			if (typeof step.run !== "string") throw new Error(`${location}: run must be a string`);
 			const problems: string[] = [];
@@ -365,7 +390,7 @@ function deploySources(root: string, dir = "packages/deploy/src"): string[] {
 	return listEntries(root, dir).flatMap((entry) => {
 		const path = `${dir}/${entry.name}`;
 		if (entry.isDirectory()) return deploySources(root, path);
-		if (entry.isSymbolicLink()) throw new Error(`${path}: symbolic links are not supported in packages/deploy/src`);
+		if (entry.isSymbolicLink()) throw new Error(`${path}: symbolic links are not supported`);
 		return entry.isFile() ? [path] : [];
 	});
 }
@@ -405,7 +430,8 @@ export async function runDeployPackageTests(root: string, log?: string): Promise
 
 export async function checkDeployPackageTypes(root: string, log: string): Promise<string[]> {
 	try {
-		if (!deploySources(root).some((file) => file.endsWith(".ts") || file.endsWith(".tsx"))) return [];
+		const sources = [...deploySources(root), ...deploySources(root, "ops/deploy/drivers")];
+		if (!sources.some((file) => file.endsWith(".ts") || file.endsWith(".tsx"))) return [];
 		const cwd = join(root, "packages/deploy");
 		const tsc = Bun.resolveSync("typescript/bin/tsc", import.meta.dir);
 		const result = await run([process.execPath, tsc, "--noEmit", "-p", join(cwd, "tsconfig.json")], { cwd, log });
