@@ -1,0 +1,9 @@
+# external: the OIDC issuer bucket must be publicly readable so STS can fetch discovery and JWKS (RFC 0001 IAM for pods on k3s)
+AVD-AWS-0087
+AVD-AWS-0093
+# external: flow logs, access logging, WAF, and customer-managed keys add cost and resources the RFC does not require for day one
+AVD-AWS-0178
+AVD-AWS-0010
+AVD-AWS-0011
+AVD-AWS-0089
+AVD-AWS-0132
