@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 import ast
+import posixpath
 import re
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path, PurePosixPath
 
 import tree_sitter_typescript
@@ -27,103 +30,153 @@ TS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts")
 Finding = tuple[str, int, str, str]
 
 
-def git(root: Path, *args: str, stdin: str = "") -> list[str]:
-    out = subprocess.run(
-        ["git", "-C", str(root), *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return [field for field in out.split("\0") if field]
-
-
 def repository_files(root: Path) -> tuple[list[str], set[str]]:
-    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    paths = [
-        path
-        for path in listed
-        if (root / path).is_file() and not (root / path).is_symlink()
-    ]
-    fields = git(
-        root,
-        "check-attr",
-        "-z",
-        "--stdin",
-        "linguist-generated",
-        stdin="".join(f"{path}\0" for path in paths),
-    )
-    generated = {
-        path
-        for path, value in zip(fields[::3], fields[2::3], strict=True)
-        if value in {"set", "true"}
+    def git(*args: str, stdin: str = "") -> list[str]:
+        cmd = ["git", "-C", str(root), *args]
+        out = subprocess.run(
+            cmd, input=stdin, capture_output=True, text=True, check=True
+        )
+        return [field for field in out.stdout.split("\0") if field]
+
+    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    paths = [p for p in listed if (root / p).is_file() and not (root / p).is_symlink()]
+    stdin = "".join(f"{p}\0" for p in paths)
+    fields = git("check-attr", "-z", "--stdin", "linguist-generated", stdin=stdin)
+    return paths, {
+        p
+        for p, v in zip(fields[::3], fields[2::3], strict=True)
+        if v in {"set", "true"}
     }
-    return paths, generated
 
 
 def walk(node: Node) -> list[Node]:
     nodes = [node]
-    for child in node.children:
-        nodes += walk(child)
+    for current in nodes:
+        nodes.extend(current.children)
     return nodes
 
 
+def unwrap(node: Node) -> Node:
+    while node.type == "parenthesized_expression" and node.named_child_count == 1:
+        node = node.named_children[0]
+    return node
+
+
 def literal_text(node: Node) -> str | None:
-    if node.type == "string":
-        return (
-            "".join(
-                child.text.decode()
-                for child in node.named_children
-                if child.type == "string_fragment"
-            )
-            if node.named_children
-            else ""
-        )
-    if node.type == "template_string" and all(
-        child.type == "string_fragment" for child in node.named_children
+    node = unwrap(node)
+    if node.type == "string" or (
+        node.type == "template_string"
+        and all(child.type == "string_fragment" for child in node.named_children)
     ):
-        return "".join(child.text.decode() for child in node.named_children)
-    if node.type == "parenthesized_expression" and node.named_child_count == 1:
-        inner = node.named_children[0]
-        return literal_text(inner)
+        return "".join(
+            c.text.decode() for c in node.named_children if c.type == "string_fragment"
+        )
     return None
 
 
+def is_sentinel(node: Node) -> bool:
+    node = unwrap(node)
+    return literal_text(node) == "" or (node.type == "number" and node.text == b"0")
+
+
+def ts_missing_test(condition: Node) -> tuple[str, bool] | None:
+    condition = unwrap(condition)
+    if condition.type == "unary_expression":
+        argument = condition.child_by_field_name("argument")
+        operator = condition.child_by_field_name("operator")
+        if argument is None or operator is None or operator.text != b"!":
+            return None
+        return unwrap(argument).text.decode(), True
+    if condition.type == "binary_expression":
+        operator = condition.child_by_field_name("operator")
+        left = condition.child_by_field_name("left")
+        right = condition.child_by_field_name("right")
+        if operator is None or left is None or right is None:
+            return None
+        op = operator.text.decode()
+        if op not in {"===", "!==", "==", "!="}:
+            return None
+        for candidate, other in ((right, left), (left, right)):
+            if candidate.text in {b"undefined", b"null"}:
+                return unwrap(other).text.decode(), op in {"===", "=="}
+        return None
+    if condition.type in {"identifier", "member_expression", "subscript_expression"}:
+        return condition.text.decode(), False
+    return None
+
+
+def same_value(tested: str, branch: Node) -> bool:
+    branch = unwrap(branch)
+    fn = branch.child_by_field_name("function")
+    name = tested.encode()
+    return branch.text == name or (
+        branch.type == "call_expression" and fn is not None and fn.text == name
+    )
+
+
+def ts_ternary_coerces(node: Node) -> bool:
+    c = node.child_by_field_name("condition")
+    yes = node.child_by_field_name("consequence")
+    no = node.child_by_field_name("alternative")
+    if c is None or yes is None or no is None:
+        return False
+    tested = ts_missing_test(c)
+    if tested is None:
+        return False
+    expr, missing = tested
+    if (is_sentinel(yes if missing else no)) and same_value(
+        expr, no if missing else yes
+    ):
+        return True
+    truthy = unwrap(c).type in {
+        "identifier",
+        "member_expression",
+        "subscript_expression",
+    }
+    return truthy and is_sentinel(yes) and same_value(expr, no)
+
+
 def ts_sentinel_findings(path: str, source: bytes) -> list[Finding]:
-    parser = Parser(TSX if path.endswith("x") else TYPESCRIPT)
-    root = parser.parse(source).root_node
+    root = Parser(TSX if path.endswith("x") else TYPESCRIPT).parse(source).root_node
     if root.has_error:
         return [(path, 1, "parse", "cannot parse, so sentinel coercions may be hidden")]
     findings: list[Finding] = []
     for node in walk(root):
-        if node.type != "binary_expression":
-            continue
-        operator = node.child_by_field_name("operator")
-        right = node.child_by_field_name("right")
-        if operator is None or right is None:
-            continue
-        op = operator.text.decode()
-        line = node.start_point[0] + 1
-        text = literal_text(right)
-        if op in {"??", "||"} and text == "":
-            findings.append(
-                (
-                    path,
-                    line,
-                    "sentinel",
-                    f"{op} {right.text.decode()} hides a missing value; fail at the boundary and name it",
-                )
-            )
-        elif op == "??" and right.type == "number" and right.text == b"0":
-            findings.append(
-                (
-                    path,
-                    line,
-                    "sentinel",
-                    "?? 0 hides a missing value; fail at the boundary and name it",
-                )
-            )
+        bad = node.type == "ternary_expression" and ts_ternary_coerces(node)
+        if node.type in {"binary_expression", "augmented_assignment_expression"}:
+            op = node.child_by_field_name("operator")
+            right = node.child_by_field_name("right")
+            if op is not None and right is not None:
+                bad = (
+                    op.text in {b"??", b"||", b"??=", b"||="}
+                    and literal_text(right) == ""
+                ) or (op.text in {b"??", b"??="} and is_sentinel(right))
+        if bad:
+            detail = "fallbacks to empty values or 0 coerce a missing value"
+            findings.append((path, node.start_point[0] + 1, "sentinel", detail))
     return findings
+
+
+def py_empty(node: ast.expr, number: bool = False) -> bool:
+    return isinstance(node, ast.Constant) and (
+        node.value == "" or (number and type(node.value) is int and node.value == 0)
+    )
+
+
+def py_missing_test(test: ast.expr) -> tuple[ast.expr | None, bool]:
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return test.operand, True
+    if isinstance(test, ast.Compare) and len(test.ops) == 1:
+        op = test.ops[0]
+        if isinstance(op, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)):
+            for a, b in (
+                (test.comparators[0], test.left),
+                (test.left, test.comparators[0]),
+            ):
+                if isinstance(a, ast.Constant) and a.value is None:
+                    return b, isinstance(op, (ast.Is, ast.Eq))
+        return None, False
+    return test, False
 
 
 def py_sentinel_findings(path: str, source: bytes) -> list[Finding]:
@@ -131,36 +184,32 @@ def py_sentinel_findings(path: str, source: bytes) -> list[Finding]:
         tree = ast.parse(source)
     except SyntaxError as error:
         return [(path, error.lineno or 1, "parse", "cannot parse")]
-    findings: list[Finding] = []
+    lines: list[int] = []
     for node in ast.walk(tree):
+        bad = False
+        line = getattr(node, "lineno", 1)
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-            for value in node.values[1:]:
-                if isinstance(value, ast.Constant) and value.value == "":
-                    findings.append(
-                        (
-                            path,
-                            value.lineno,
-                            "sentinel",
-                            'or "" hides a missing value; fail at the boundary and name it',
-                        )
-                    )
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get"
-            and len(node.args) == 2
-            and isinstance(node.args[1], ast.Constant)
-            and node.args[1].value == ""
-        ):
-            findings.append(
-                (
-                    path,
-                    node.lineno,
-                    "sentinel",
-                    '.get(..., "") hides a missing value; fail at the boundary and name it',
-                )
+            bad = any(py_empty(v) for v in node.values[1:])
+        elif isinstance(node, ast.IfExp):
+            tested, missing = py_missing_test(node.test)
+            fallback, other = (
+                (node.body, node.orelse) if missing else (node.orelse, node.body)
             )
-    return findings
+            bad = (
+                tested is not None
+                and py_empty(fallback, True)
+                and ast.dump(tested) == ast.dump(other)
+            )
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            bad = (
+                node.func.attr == "get"
+                and len(node.args) == 2
+                and py_empty(node.args[1])
+            )
+        if bad:
+            lines.append(line)
+    detail = "fallbacks to empty values or 0 coerce a missing value"
+    return [(path, line, "sentinel", detail) for line in lines]
 
 
 def sentinel_findings(root: Path, paths: list[str]) -> list[Finding]:
@@ -179,37 +228,30 @@ def sentinel_findings(root: Path, paths: list[str]) -> list[Finding]:
 
 def python_shim(source: bytes) -> bool:
     try:
-        tree = ast.parse(source)
+        body = ast.parse(source).body
     except SyntaxError:
         return False
-    body = [
-        node
-        for node in tree.body
-        if not (
+    imports = 0
+    for node in body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports += 1
+        elif (
             isinstance(node, ast.Expr)
             and isinstance(node.value, ast.Constant)
             and isinstance(node.value.value, str)
-        )
-    ]
-    if not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in body):
-        return False
-
-    def is_all(node: ast.stmt) -> bool:
-        targets = (
-            node.targets
-            if isinstance(node, ast.Assign)
-            else [node.target]
-            if isinstance(node, ast.AnnAssign)
-            else []
-        )
-        return any(
-            isinstance(target, ast.Name) and target.id == "__all__"
-            for target in targets
-        )
-
-    return all(
-        isinstance(node, (ast.Import, ast.ImportFrom)) or is_all(node) for node in body
-    )
+        ):
+            continue
+        else:
+            targets = (
+                node.targets
+                if isinstance(node, ast.Assign)
+                else [node.target]
+                if isinstance(node, ast.AnnAssign)
+                else []
+            )
+            if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+                return False
+    return imports > 0
 
 
 def typescript_shim(path: str, source: bytes) -> bool:
@@ -235,28 +277,24 @@ def module_candidates(base: PurePosixPath) -> set[str]:
 
 
 def normalize(path: PurePosixPath) -> PurePosixPath:
-    parts: list[str] = []
-    for part in path.parts:
-        if part == "..":
-            if parts:
-                parts.pop()
-        elif part != ".":
-            parts.append(part)
-    return PurePosixPath(*parts)
+    return PurePosixPath(posixpath.normpath(str(path)))
 
 
-def imported_files(root: Path, paths: list[str]) -> set[str]:
+def imported_files(root: Path, paths: list[str], candidates: set[str]) -> set[str]:
     known = set(paths)
     imported: set[str] = set()
     for path in paths:
-        suffix = PurePosixPath(path).suffix
         parent = PurePosixPath(path).parent
-        specs: list[str] = []
+        suffix = PurePosixPath(path).suffix
+        targets: list[PurePosixPath] = []
+        bare: list[str] = []
         if suffix in (*TS_SUFFIXES, ".js", ".jsx", ".mjs", ".cjs"):
-            specs = [
-                m.group(1)
-                for m in IMPORT.finditer((root / path).read_text(errors="replace"))
-            ]
+            for m in IMPORT.finditer((root / path).read_text(errors="replace")):
+                spec = m.group(1)
+                if spec.startswith("."):
+                    targets.append(normalize(parent / spec))
+                else:
+                    bare.append(spec)
         elif suffix == ".py":
             try:
                 tree = ast.parse((root / path).read_bytes())
@@ -264,74 +302,58 @@ def imported_files(root: Path, paths: list[str]) -> set[str]:
                 continue
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
-                    specs += [alias.name.replace(".", "/") for alias in node.names]
+                    roots = [a.name for a in node.names]
+                    names = [r.replace(".", "/") for r in roots]
                 elif isinstance(node, ast.ImportFrom):
-                    module = "" if node.module is None else node.module
-                    base = parent
-                    for _ in range(node.level - 1):
-                        base = base.parent
-                    prefix = (
-                        str(normalize(base / module.replace(".", "/")))
-                        if node.level
-                        else module.replace(".", "/")
-                    )
-                    specs.append(prefix)
-                    specs += [f"{prefix}/{alias.name}" for alias in node.names]
-        for spec in specs:
-            if spec.startswith("."):
-                imported |= module_candidates(normalize(parent / spec)) & known
-            else:
-                for prefix in ("", "backend/", "packages/framework-core/src/"):
-                    imported |= module_candidates(PurePosixPath(prefix + spec)) & known
-                tail = spec.split("/")[-1]
-                imported |= {c for c in known if PurePosixPath(c).stem == tail}
+                    mod = node.module.replace(".", "/") if node.module else ""
+                    names = [mod, *[f"{mod}/{a.name}" for a in node.names]]
+                    if node.level:
+                        base = (
+                            parent
+                            if node.level == 1
+                            else parent.parents[node.level - 2]
+                        )
+                        targets += [normalize(base / n) for n in names]
+                        names = []
+                else:
+                    continue
+                for n in names:
+                    targets += [
+                        PurePosixPath(pre + n)
+                        for pre in ("", "backend/", "packages/framework-core/src/")
+                    ]
+        for target in targets:
+            imported |= module_candidates(target) & known
+        tails = {b.split("/")[-1] for b in bare}
+        imported |= {c for c in candidates if PurePosixPath(c).stem in tails}
     return imported
 
 
 def shim_findings(root: Path, paths: list[str], generated: set[str]) -> list[Finding]:
-    candidates: list[str] = []
-    for path in paths:
-        if path in generated:
-            continue
+    candidates: set[str] = set()
+    for path in set(paths) - generated:
         name = PurePosixPath(path).name
-        source = (root / path).read_bytes()
-        if (
-            path.endswith(".py")
-            and name != "__init__.py"
-            and python_shim(source)
-            or path.endswith((".ts", ".tsx"))
-            and name not in {"index.ts", "index.tsx"}
-            and typescript_shim(path, source)
-        ):
-            candidates.append(path)
-    imported = imported_files(root, paths) if candidates else set()
+        if path.endswith(".py") and name != "__init__.py":
+            shim = python_shim((root / path).read_bytes())
+        elif path.endswith((".ts", ".tsx")) and name not in {"index.ts", "index.tsx"}:
+            shim = typescript_shim(path, (root / path).read_bytes())
+        else:
+            shim = False
+        if shim:
+            candidates.add(path)
+    dead = candidates - imported_files(root, paths, candidates) if candidates else set()
     return [
-        (path, 1, "dead-shim", "re-export-only module that nothing imports; delete it")
-        for path in candidates
-        if path not in imported
+        (p, 1, "dead-shim", "re-export-only module that nothing imports; delete it")
+        for p in sorted(dead)
     ]
 
 
 def glob_regex(pattern: str) -> re.Pattern[str]:
-    out = ""
-    index = 0
-    while index < len(pattern):
-        char = pattern[index]
-        if pattern.startswith("**", index):
-            out += ".*"
-            index += 2
-            if pattern.startswith("/", index):
-                index += 1
-        elif char == "*":
-            out += "[^/]*"
-            index += 1
-        elif char == "?":
-            out += "[^/]"
-            index += 1
-        else:
-            out += re.escape(char)
-            index += 1
-    return re.compile(out + r"\Z")
+    mapping = {"**/": ".*", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    parts = re.split(r"(\*\*/|\*\*|\*|\?)", pattern)
+    return re.compile(
+        "".join(mapping[p] if p in mapping else re.escape(p) for p in parts) + r"\Z"
+    )
 
 
 def path_matches(path: str, patterns: list[str]) -> bool:
@@ -343,42 +365,24 @@ def path_matches(path: str, patterns: list[str]) -> bool:
     return matched
 
 
-def resolve_import(importer: str, spec: str, known: set[str]) -> str | None:
-    if not spec.startswith("."):
-        return None
-    base = normalize(PurePosixPath(importer).parent / spec)
-    for candidate in sorted(module_candidates(base)):
-        if candidate in known:
-            return candidate
-    return None
-
-
 def transitive_imports(root: Path, entry: str, known: set[str]) -> set[str]:
-    seen = {entry}
+    seen: set[str] = set()
     queue = [entry]
     while queue:
         current = queue.pop()
-        if not current.endswith((*TS_SUFFIXES, ".js", ".mjs")):
+        if current in seen:
             continue
-        for match in IMPORT.finditer((root / current).read_text(errors="replace")):
-            target = resolve_import(current, match.group(1), known)
-            if target and target not in seen:
-                seen.add(target)
-                queue.append(target)
+        seen.add(current)
+        if current.endswith((*TS_SUFFIXES, ".js", ".mjs")):
+            for match in IMPORT.finditer((root / current).read_text(errors="replace")):
+                spec = match.group(1)
+                if spec.startswith("."):
+                    base = normalize(PurePosixPath(current).parent / spec)
+                    queue += sorted(module_candidates(base) & known)
     return seen
 
 
-def workflow_triggers(document: object) -> dict[str, object]:
-    if not isinstance(document, dict):
-        return {}
-    on = document.get("on", document.get(True))
-    if isinstance(on, dict):
-        return {str(key): value for key, value in on.items()}
-    return {}
-
-
 def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
-    known = set(paths)
     findings: list[Finding] = []
     for path in paths:
         if not (path.startswith(WORKFLOWS) and path.endswith((".yml", ".yaml"))):
@@ -389,52 +393,43 @@ def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
         except yaml.YAMLError:
             findings.append((path, 1, "parse", "cannot parse workflow"))
             continue
-        if not VERIFY_RUN.search(text):
+        if not isinstance(document, dict) or not VERIFY_RUN.search(text):
             continue
-        for event, config in workflow_triggers(document).items():
-            if event not in {"pull_request", "push"} or not isinstance(config, dict):
+        on = document.get("on", document.get(True))
+        if not isinstance(on, dict):
+            continue
+        for event in ("pull_request", "push"):
+            config = on.get(event)
+            if not isinstance(config, dict) or "paths" not in config:
                 continue
-            patterns = config.get("paths")
-            if patterns is None:
-                continue
+            patterns = config["paths"]
+            line = next(
+                (
+                    n
+                    for n, l in enumerate(text.splitlines(), 1)
+                    if re.match(r"\s*paths:", l)
+                ),
+                1,
+            )
             if not isinstance(patterns, list) or not all(
                 isinstance(p, str) for p in patterns
             ):
                 findings.append(
                     (
                         path,
-                        1,
+                        line,
                         "path-filter",
                         f"on.{event}.paths must be a list of strings",
                     )
                 )
                 continue
-            if VERIFY_TREE in patterns:
+            if VERIFY_TREE in patterns and not any(p.startswith("!") for p in patterns):
                 continue
-            missing = sorted(
-                imported
-                for imported in transitive_imports(
-                    root, "packages/verify/src/cli.ts", known
-                )
-                if not path_matches(imported, patterns)
-            )
+            deps = transitive_imports(root, "packages/verify/src/cli.ts", set(paths))
+            missing = sorted(d for d in deps if not path_matches(d, patterns))
             if missing:
-                line = next(
-                    (
-                        n
-                        for n, l in enumerate(text.split("\n"), 1)
-                        if re.match(r"\s*paths:", l)
-                    ),
-                    1,
-                )
-                findings.append(
-                    (
-                        path,
-                        line,
-                        "path-filter",
-                        f"on.{event}.paths misses {', '.join(missing[:5])}; add {VERIFY_TREE}",
-                    )
-                )
+                detail = f"on.{event}.paths misses {', '.join(missing[:5])}; add {VERIFY_TREE}"
+                findings.append((path, line, "path-filter", detail))
     return findings
 
 
@@ -453,5 +448,166 @@ def main() -> int:
     return 1 if findings else 0
 
 
+SCRIPT = Path(__file__).resolve()
+
+
+def scan(path: str, source: str) -> list[str]:
+    fn = py_sentinel_findings if path.endswith(".py") else ts_sentinel_findings
+    return [category for _, _, category, _ in fn(path, source.encode())]
+
+
+def run_repo(files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        (root / "scripts").mkdir()
+        (root / "scripts/check-static.py").write_bytes(SCRIPT.read_bytes())
+        for name, content in files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+        return subprocess.run(
+            [sys.executable, str(root / "scripts/check-static.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+
+class StaticCheckTest(unittest.TestCase):
+    def check(self, path: str, blob: str, expected: list[str]) -> None:
+        for source in blob.strip().splitlines():
+            with self.subTest(source=source):
+                self.assertEqual(scan(path, source), expected)
+
+    def test_sentinels_fail(self) -> None:
+        self.check(
+            "a.ts",
+            """
+const a = env.USER ?? "";
+const a = env.USER ?? '';
+const a = env.USER || "";
+const a = env.USER || '';
+const a = env.PORT ?? 0;
+const a = env.USER ?? ("");
+const a = env.USER ?? ``;
+const a = x === undefined ? "" : x;
+const a = value !== undefined ? value : '';
+const a = value == null ? 0 : value;
+const a = value ? "" : value;
+const a = !value ? "" : value;
+""",
+            ["sentinel"],
+        )
+        self.check(
+            "a.py",
+            """
+name = data.get("name") or ""
+name = data.get('name') or ''
+name = data.get("name", "")
+name = data.get('name', '')
+name = "" if raw is None else raw
+name = raw if raw is not None else ''
+count = 0 if raw is None else raw
+""",
+            ["sentinel"],
+        )
+
+    def test_non_sentinels_pass(self) -> None:
+        self.check(
+            "a.ts",
+            """
+const a = 'x ?? ""';
+const a = env.USER ?? fallback;
+const a = count ?? 10;
+const a = count ?? 0.5;
+const a = flag ? "a" : "b";
+const a = ok ? 1 : 0;
+const a = rows.length === 0 ? 0 : sum / rows.length;
+""",
+            [],
+        )
+        self.check(
+            "a.py",
+            """
+name = data.get("name", "unknown")
+text = 'or ""'
+code = 1 if report else 0
+label = "a" if flag else "b"
+""",
+            [],
+        )
+
+    def repo(self, files: dict[str, str], code: int, *expected: str) -> None:
+        run = run_repo(files)
+        self.assertEqual(run.returncode, code, run.stdout)
+        for text in expected:
+            self.assertIn(text, run.stdout)
+
+    def test_repository_runs(self) -> None:
+        self.assertTrue(python_shim(b"from pkg.mod import A\n\n__all__ = ['A']\n"))
+        self.assertFalse(python_shim(b"from pkg import A\n\ndef f():\n    return A\n"))
+        self.assertTrue(typescript_shim("a.ts", b'export * from "./b";\n'))
+        self.assertFalse(typescript_shim("a.ts", b"export const a = 1;\n"))
+        self.assertTrue(
+            path_matches("packages/verify/src/cli.ts", ["packages/verify/**"])
+        )
+        self.assertFalse(
+            path_matches("packages/verify/src/cli.ts", ["packages/verify/*"])
+        )
+        self.assertFalse(
+            path_matches(
+                "packages/verify/src/cli.ts", ["packages/**", "!packages/verify/**"]
+            )
+        )
+        cli = 'import { helper } from "./errors";\nexport const cli = helper;\n'
+        base = {
+            "packages/verify/src/cli.ts": cli,
+            "packages/verify/src/errors.ts": "export const helper = 1;\n",
+        }
+        flow = ".github/workflows/verify-deploy.yml"
+        head = "on:\n  pull_request:\n    paths:\n"
+        tail = "jobs:\n  d:\n    steps:\n      - run: ./verify deploy\n"
+        self.repo({**base, flow: head + "      - packages/verify/**\n" + tail}, 0)
+        self.repo(
+            {**base, flow: head + "      - packages/verify/src/deploy.ts\n" + tail},
+            1,
+            "path-filter",
+            "errors.ts",
+        )
+        listed = "      - packages/verify/src/cli.ts\n      - packages/verify/src/errors.ts\n"
+        self.repo({**base, flow: head + listed + tail}, 0)
+        self.repo(
+            {"packages/verify/src/a.ts": 'const user = env.USER ?? "";\n'},
+            1,
+            "sentinel",
+        )
+        self.repo(
+            {"packages/verify/src/a.ts": 'const u = v === undefined ? "" : v;\n'},
+            1,
+            "a.ts:1: sentinel",
+        )
+        dead = {
+            "mobile/src/dead.ts": 'export * from "./live";\n',
+            "mobile/src/live.ts": "export const live = 1;\n",
+            "backend/app/dead.py": "from backend.app.live import x\n",
+            "backend/app/live.py": "x = 1\n",
+        }
+        self.repo(
+            dead,
+            1,
+            "mobile/src/dead.ts:1: dead-shim",
+            "backend/app/dead.py:1: dead-shim",
+        )
+        live = {
+            "mobile/src/facade.ts": 'export * from "./live";\n',
+            "mobile/src/live.ts": "export const live = 1;\n",
+            "mobile/src/app.ts": 'import { live } from "./facade";\nexport { live };\n',
+        }
+        self.repo(live, 0)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--test"]:
+        unittest.main(argv=sys.argv[:1])
     sys.exit(main())

@@ -53,7 +53,8 @@ function linkDependencies(root: string, worktree: string): void {
 async function autogenerate(stack: Stack, worktree: string): Promise<void> {
 	const versions = join(worktree, "backend/app/alembic/versions");
 	const before = new Set(readdirSync(versions));
-	const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
+	let uid = "0:0";
+	if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 	await stack.must(
 		[
 			"run",
@@ -119,7 +120,8 @@ export async function scaffold(ctx: LayerContext): Promise<Outcome> {
 		linkDependencies(ctx.root, worktree);
 		await stack.up(["db"]);
 		await stack.must(["run", "--rm", "--no-deps", "provision"], "provision");
-		const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
+		let uid = "0:0";
+		if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 		await stack.must(
 			[
 				"run",

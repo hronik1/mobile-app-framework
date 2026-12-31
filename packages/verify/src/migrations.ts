@@ -29,7 +29,8 @@ export async function migrations(ctx: LayerContext): Promise<Outcome> {
 	try {
 		await stack.up(["db"]);
 		await stack.must(["run", "--rm", "--no-deps", "provision"], "provision");
-		const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
+		let uid = "0:0";
+		if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 		const common = [
 			"run",
 			"--rm",

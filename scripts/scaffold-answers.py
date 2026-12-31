@@ -43,7 +43,11 @@ def load_answers() -> dict[str, object]:
                 f"{ANSWERS.name}:{number}: expected a top-level key: value"
             )
         raw = match.group(2)
-        data[match.group(1)] = scalar("" if raw is None else raw)
+        if raw is None:
+            raise ScaffoldError(
+                f"{ANSWERS.name}:{number}: {match.group(1)} has no value"
+            )
+        data[match.group(1)] = scalar(raw)
     return data
 
 

@@ -127,8 +127,8 @@ async function maestroFlow(ctx: LayerContext, stack: Stack, title: string): Prom
 	);
 	if (result.code !== 0) return `the Maestro flow failed, see ${ctx.log}`;
 	const hierarchy = await run(["maestro", "hierarchy"], { cwd: ctx.root, log: ctx.log });
-	const senderTrace = hierarchy.code === 0 ? senderTraceId(hierarchy.out) : undefined;
-	const traceId = senderTrace === undefined ? "" : senderTrace;
+	const traceId = hierarchy.code === 0 ? senderTraceId(hierarchy.out) : undefined;
+	if (traceId === undefined) return "the Maestro hierarchy shows no sender trace id";
 	const literal = title.replaceAll("'", "''");
 	const rows = await stack.compose(psqlArgs(stack.env, `SELECT id FROM item WHERE title = '${literal}' ORDER BY created_at DESC LIMIT 1`));
 	return parseAppResult(JSON.stringify({ title, itemId: rows.out.trim(), traceId }), "maestro");
@@ -178,11 +178,13 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 	const resultPath = `${out}/e2e-app-result.json`;
 	mkdirSync(traceDir, { recursive: true });
 	rmSync(resultPath, { force: true });
+	let uid = "0:0";
+	if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 	Object.assign(stack.env, {
 		COMPOSE_PROFILES: temporal ? "observability,temporal" : "observability",
 		VERIFY_OTEL: "1",
 		VERIFY_OTEL_DIR: traceDir,
-		VERIFY_USER: `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`,
+		VERIFY_USER: uid,
 		...(temporal ? { TEMPORAL_ENABLED: "true" } : {}),
 	});
 	const checks: { name: string; problem: string | null }[] = [];

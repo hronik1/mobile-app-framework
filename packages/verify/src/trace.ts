@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { SetupError } from "./errors";
 
 const SPAN_KIND_SERVER = 2;
 const POLL_MS = 500;
@@ -8,11 +9,11 @@ const REQUEST_TIMEOUT_MS = 10_000;
 export type Span = {
 	traceId: string;
 	spanId: string;
-	parentSpanId: string;
+	parentSpanId: string | undefined;
 	name: string;
 	kind: number;
 	service: string;
-	statement: string;
+	statement: string | undefined;
 };
 
 type Attribute = { key: string; value: { stringValue?: string } };
@@ -23,9 +24,8 @@ type Export = {
 	}[];
 };
 
-function attribute(attributes: Attribute[] | undefined, key: string): string {
-	const value = attributes?.find((a) => a.key === key)?.value.stringValue;
-	return value === undefined ? "" : value;
+function attribute(attributes: Attribute[] | undefined, key: string): string | undefined {
+	return attributes?.find((a) => a.key === key)?.value.stringValue;
 }
 
 export function parseSpans(jsonl: string): Span[] {
@@ -37,12 +37,12 @@ export function parseSpans(jsonl: string): Span[] {
 			for (const scope of resource.scopeSpans ?? []) {
 				for (const span of scope.spans ?? []) {
 					spans.push({
-						traceId: span.traceId === undefined ? "" : span.traceId,
-						spanId: span.spanId === undefined ? "" : span.spanId,
-						parentSpanId: span.parentSpanId === undefined ? "" : span.parentSpanId,
-						name: span.name === undefined ? "" : span.name,
-						kind: span.kind === undefined ? 0 : span.kind,
-						service,
+						traceId: required(span.traceId, "traceId"),
+						spanId: required(span.spanId, "spanId"),
+						parentSpanId: span.parentSpanId,
+						name: required(span.name, "name"),
+						kind: required(span.kind, "kind"),
+						service: required(service, "resource attribute service.name"),
 						statement: attribute(span.attributes, "db.statement"),
 					});
 				}
@@ -52,15 +52,15 @@ export function parseSpans(jsonl: string): Span[] {
 	return spans;
 }
 
-function parentOf(byId: Map<string, Span>, id: string): string {
-	const parent = byId.get(id);
-	return parent === undefined ? "" : parent.parentSpanId;
+function required<T>(value: T | undefined, field: string): T {
+	if (value === undefined) throw new SetupError(`OTLP span has no ${field}`);
+	return value;
 }
 
 function descendsFrom(spans: Span[], span: Span, ancestor: Span): boolean {
 	const byId = new Map(spans.map((s) => [s.spanId, s]));
 	const seen = new Set<string>();
-	for (let id = span.parentSpanId; id && !seen.has(id); id = parentOf(byId, id)) {
+	for (let id = span.parentSpanId; id !== undefined && !seen.has(id); id = byId.get(id)?.parentSpanId) {
 		if (id === ancestor.spanId) return true;
 		seen.add(id);
 	}
@@ -72,7 +72,7 @@ export function traceProblems(spans: Span[], traceId: string): string[] {
 	const server = trace.find((span) => span.service === "backend" && span.kind === SPAN_KIND_SERVER);
 	if (!server) return [`trace ${traceId}: no backend HTTP server span`];
 	const problems: string[] = [];
-	const insert = trace.find((span) => span.service === "backend" && span.statement.startsWith("INSERT INTO outbox "));
+	const insert = trace.find((span) => span.service === "backend" && span.statement?.startsWith("INSERT INTO outbox "));
 	if (!insert) {
 		problems.push(`trace ${traceId}: no INSERT INTO outbox span`);
 	} else if (!descendsFrom(trace, insert, server)) {

@@ -18,7 +18,8 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	const traced = ctx.features.observability !== "none";
 	const workflows = ctx.features.async === "outbox+workflows";
 	const traceDir = `${out}/otel-${stack.project}`;
-	const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
+	let uid = "0:0";
+	if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 	mkdirSync(traceDir, { recursive: true });
 	rmSync(junit, { force: true });
 	if (traced) {

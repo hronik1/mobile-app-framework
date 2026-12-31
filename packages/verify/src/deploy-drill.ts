@@ -140,7 +140,8 @@ async function sync(drill: Drill, digest: string): Promise<void> {
 		if (operation.phase === "Succeeded") return undefined;
 		if (operation.phase === "Failed" || operation.phase === "Error") throw new Fatal(operation.message ?? operation.phase);
 		const message = operation.message;
-		return `${operation.phase}: ${message === undefined ? "" : message}`;
+		if (message === undefined) return `${operation.phase}`;
+		return `${operation.phase}: ${message}`;
 	});
 }
 

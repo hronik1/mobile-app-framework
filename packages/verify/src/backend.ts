@@ -25,7 +25,8 @@ export async function backend(ctx: LayerContext): Promise<Outcome> {
 			return `${n}=${value}`;
 		});
 		await Bun.write(testDbEnv, testDbLines.join(String.fromCharCode(10)), { mode: 0o644 });
-		const uid = `${process.getuid === undefined ? 0 : process.getuid()}:${process.getgid === undefined ? 0 : process.getgid()}`;
+		let uid = "0:0";
+		if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 		const tests = await stack.compose([
 			"run",
 			"--rm",

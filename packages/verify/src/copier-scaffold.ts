@@ -31,11 +31,13 @@ export function parseAnswers(text: string): Record<string, string> {
 	for (const line of text.split("\n")) {
 		const match = /^([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*))?$/.exec(line);
 		if (!match) continue;
-		let value = (match[2] === undefined ? "" : match[2]).trim();
+		let value = "";
+		if (match[2] !== undefined) value = match[2].trim();
 		if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
 		else if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = JSON.parse(value) as string;
 		const key = match[1];
-		if (key !== undefined) values[key] = value;
+		if (key === undefined) throw new SetupError("answers line has no key");
+		values[key] = value;
 	}
 	return values;
 }
@@ -44,7 +46,9 @@ export function parseFeatures(text: string): Record<string, string> {
 	const match = /^features:\s*\{(.*)\}\s*$/m.exec(text);
 	if (!match) return {};
 	const values: Record<string, string> = {};
-	for (const part of (match[1] === undefined ? "" : match[1]).split(",")) {
+	const features = match[1];
+	if (features === undefined) throw new SetupError("framework.yml features line has no value");
+	for (const part of features.split(",")) {
 		const pair = /^\s*([a-z_]+):\s*(\S+)\s*$/.exec(part);
 		const feature = pair?.[1];
 		const choice = pair?.[2];
