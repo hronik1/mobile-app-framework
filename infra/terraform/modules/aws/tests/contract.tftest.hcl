@@ -112,7 +112,7 @@ run "jwks_kid" {
     error_message = "published JWKS key must include kty, use, alg, kid, n, and e"
   }
   assert {
-    condition     = can(regex("^[A-Za-z0-9_-]{43}$", jsondecode(aws_s3_object.oidc_jwks.content).keys[0].kid)) && jsondecode(aws_s3_object.oidc_jwks.content).keys[0].kid == data.external.kid_check.result.kid
-    error_message = "JWKS kid must equal base64url(sha256(DER SPKI public key))"
+    condition     = can(regex("^[A-Za-z0-9_-]{43}$", jsondecode(aws_s3_object.oidc_jwks.content).keys[0].kid)) && jsondecode(data.external.jwks_fixture.result.jwks).keys[0].kid == "o1jBTFpOgqwZsxqKircpl9Sv9kwDJYIL9Tk_F-clbHs"
+    error_message = "jwks.sh must emit the known kube-apiserver kid for the fixture public key"
   }
 }

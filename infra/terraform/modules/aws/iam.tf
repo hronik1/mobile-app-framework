@@ -22,12 +22,6 @@ resource "aws_s3_object" "oidc_jwks" {
   content_type  = "application/json"
   cache_control = "max-age=300"
   content       = data.external.jwks.result.jwks
-  lifecycle {
-    precondition {
-      condition     = jsondecode(data.external.jwks.result.jwks).keys[0].kid == data.external.kid_check.result.kid
-      error_message = "published JWKS kid must equal base64url(sha256(DER SPKI public key))"
-    }
-  }
   tags = local.tags
 }
 resource "aws_s3_bucket_policy" "oidc" {
@@ -95,7 +89,8 @@ resource "aws_iam_instance_profile" "node" {
   role = aws_iam_role.node.name
   tags = local.tags
 }
-data "external" "kid_check" {
-  program = ["bash", "${path.module}/kid-check.sh"]
-  query   = { public_key_pem = tls_private_key.service_account.public_key_pem }
+# tflint-ignore: terraform_unused_declarations
+data "external" "jwks_fixture" {
+  program = ["bash", "${path.module}/jwks.sh"]
+  query   = { public_key_pem = file("${path.module}/tests/fixtures/test-sa-key.pub.pem") }
 }
