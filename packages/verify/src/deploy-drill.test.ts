@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { certificateMismatch, chartVersion, issuedCertBase64 } from "./deploy-drill";
+import { awaitSync, certificateMismatch, chartVersion, issuedCertBase64, type SyncOperation } from "./deploy-drill";
 import { SetupError } from "./errors";
 
 describe("chartVersion", () => {
@@ -56,5 +56,82 @@ describe("certificateMismatch", () => {
 
 	test("reports another certificate served when the fingerprints differ", () => {
 		expect(certificateMismatch(issued, "DD:EE:FF")).toBe("another certificate is served");
+	});
+});
+
+const DIGEST = "sha256:aaaa";
+const DEADLINE =
+	"ComparisonError: Failed to load target state: failed to generate manifest for source 1 of 1: rpc error: code = DeadlineExceeded desc = context deadline exceeded";
+const RESET =
+	"ComparisonError: Failed to load target state: failed to generate manifest for source 1 of 1: rpc error: code = DeadlineExceeded desc = stream terminated by RST_STREAM with error code: CANCEL";
+const BAD_TEMPLATE =
+	"ComparisonError: Failed to load target state: failed to generate manifest for source 1 of 1: rpc error: code = Unknown desc = failed to execute helm template: exit status 1";
+
+function failed(message: string, finishedAt: string): SyncOperation {
+	return { phase: "Error", message, startedAt: "t0", finishedAt, digest: DIGEST };
+}
+
+function scriptedClock() {
+	let now = 0;
+	return {
+		now: () => now,
+		sleep: async (ms: number) => {
+			now += ms;
+		},
+	};
+}
+
+async function runSync(polls: (SyncOperation | undefined)[]) {
+	let refreshes = 0;
+	let index = 0;
+	const poll = async () => polls[Math.min(index++, polls.length - 1)];
+	const refresh = async () => {
+		refreshes++;
+	};
+	const outcome = await awaitSync(DIGEST, poll, refresh, scriptedClock()).then(
+		() => "synced",
+		(error: unknown) => (error instanceof Error ? error.message : String(error)),
+	);
+	return { outcome, refreshes, polls: index };
+}
+
+describe("awaitSync", () => {
+	test("refreshes a transient DeadlineExceeded ComparisonError and succeeds once a later sync succeeds", async () => {
+		const result = await runSync([
+			failed(DEADLINE, "t1"),
+			failed(DEADLINE, "t1"),
+			{ phase: "Running", digest: DIGEST },
+			{ phase: "Succeeded", digest: DIGEST },
+		]);
+		expect(result).toEqual({ outcome: "synced", refreshes: 1, polls: 4 });
+	});
+
+	test("refreshes again when a retried sync fails with a new transient RST_STREAM ComparisonError", async () => {
+		const result = await runSync([
+			failed(DEADLINE, "t1"),
+			{ phase: "Running", digest: DIGEST },
+			failed(RESET, "t2"),
+			{ phase: "Succeeded", digest: DIGEST },
+		]);
+		expect(result).toEqual({ outcome: "synced", refreshes: 2, polls: 4 });
+	});
+
+	test("fails at the sync deadline with the persistent transient ComparisonError", async () => {
+		const result = await runSync([failed(RESET, "t1")]);
+		expect(result.outcome).toBe(`timed out after 420s waiting for Argo CD sync of ${DIGEST}: ${RESET}`);
+		expect(result.refreshes).toBe(1);
+	});
+
+	test("fails fast on a non-transient ComparisonError with its diagnostic", async () => {
+		const result = await runSync([failed(BAD_TEMPLATE, "t1"), { phase: "Succeeded", digest: DIGEST }]);
+		expect(result).toEqual({ outcome: BAD_TEMPLATE, refreshes: 0, polls: 1 });
+	});
+
+	test("ignores an operation for another digest", async () => {
+		const result = await runSync([
+			{ ...failed(BAD_TEMPLATE, "t1"), digest: "sha256:bbbb" },
+			{ phase: "Succeeded", digest: DIGEST },
+		]);
+		expect(result).toEqual({ outcome: "synced", refreshes: 0, polls: 2 });
 	});
 });

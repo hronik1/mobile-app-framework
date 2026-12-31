@@ -13,13 +13,17 @@ const HOST = "api.localhost";
 const INGRESS_PATHS = ["/healthz", "/readyz", "/api/v1/meta"];
 const CANARY_PAUSE = "3s";
 const ADDONS = ["cert-manager.yaml", "cnpg.yaml", "argo-rollouts.yaml", "argo-cd.yaml"];
-const ADDON_DEPLOYMENTS = [
-	["kube-system", "traefik"],
-	["cert-manager", "cert-manager-webhook"],
-	["cnpg-system", "cnpg-controller-manager"],
-	["argo-rollouts", "argo-rollouts"],
-	["argocd", "argocd-repo-server"],
+const ADDON_WORKLOADS = [
+	["deployment", "kube-system", "traefik"],
+	["deployment", "cert-manager", "cert-manager-webhook"],
+	["deployment", "cnpg-system", "cnpg-controller-manager"],
+	["deployment", "argo-rollouts", "argo-rollouts"],
+	["deployment", "argocd", "argocd-repo-server"],
+	["deployment", "argocd", "argocd-redis"],
+	["statefulset", "argocd", "argocd-application-controller"],
 ] as const;
+const SYNC_SECONDS = 420;
+const TRANSIENT_COMPARISON_ERRORS = ["DeadlineExceeded", "Unavailable", "RST_STREAM", "connection refused", "EOF"];
 
 type Meta = { name: string; uid: string; creationTimestamp: string; generation: number };
 type Condition = { type: string; status: string; lastTransitionTime: string };
@@ -29,15 +33,79 @@ type Pod = {
 	status: { containerStatuses?: { ready: boolean; state: { running?: object } }[] };
 };
 type Rollout = { metadata: Meta; status?: { phase?: string; observedGeneration?: string; currentPodHash?: string; stableRS?: string } };
-type Application = {
-	status?: {
-		operationState?: {
-			phase: string;
-			message?: string;
-			syncResult?: { source?: { helm?: { valuesObject?: { image?: { digest?: string } } } } };
-		};
-	};
+type OperationState = {
+	phase: string;
+	message?: string;
+	startedAt?: string;
+	finishedAt?: string;
+	syncResult?: { source?: { helm?: { valuesObject?: { image?: { digest?: string } } } } };
 };
+type Application = { status?: { operationState?: OperationState } };
+
+export type SyncOperation = {
+	phase: string;
+	message?: string;
+	startedAt?: string;
+	finishedAt?: string;
+	digest?: string;
+};
+
+type SyncAction = { kind: "done" } | { kind: "wait" | "refresh" | "fail"; detail: string };
+
+function transientComparisonError(message: string | undefined): boolean {
+	if (message === undefined || !message.startsWith("ComparisonError")) return false;
+	return TRANSIENT_COMPARISON_ERRORS.some((marker) => message.includes(marker));
+}
+
+function syncAction(
+	digest: string,
+	operation: SyncOperation | undefined,
+	refreshed: string | undefined,
+): { action: SyncAction; refreshed: string | undefined } {
+	if (operation === undefined || operation.digest !== digest) {
+		return { action: { kind: "wait", detail: "sync not started" }, refreshed };
+	}
+	if (operation.phase === "Succeeded") return { action: { kind: "done" }, refreshed };
+	if (operation.phase === "Failed" || operation.phase === "Error") {
+		const detail = operation.message === undefined ? operation.phase : operation.message;
+		if (!transientComparisonError(operation.message)) return { action: { kind: "fail", detail }, refreshed };
+		const attempt = JSON.stringify({ startedAt: operation.startedAt, finishedAt: operation.finishedAt, detail });
+		if (refreshed === attempt) return { action: { kind: "wait", detail }, refreshed };
+		return { action: { kind: "refresh", detail }, refreshed: attempt };
+	}
+	const detail = operation.message === undefined ? operation.phase : `${operation.phase}: ${operation.message}`;
+	return { action: { kind: "wait", detail }, refreshed };
+}
+
+type SyncClock = { now: () => number; sleep: (ms: number) => Promise<void> };
+
+export async function awaitSync(
+	digest: string,
+	poll: () => Promise<SyncOperation | undefined>,
+	refresh: () => Promise<void>,
+	clock: SyncClock = { now: () => performance.now(), sleep: (ms) => Bun.sleep(ms) },
+): Promise<void> {
+	const deadline = clock.now() + SYNC_SECONDS * 1000;
+	let refreshed: string | undefined;
+	let pending = "sync not started";
+	for (;;) {
+		try {
+			const next = syncAction(digest, await poll(), refreshed);
+			refreshed = next.refreshed;
+			if (next.action.kind === "done") return;
+			if (next.action.kind === "fail") throw new Fatal(next.action.detail);
+			if (next.action.kind === "refresh") await refresh();
+			pending = next.action.detail;
+		} catch (error) {
+			if (error instanceof Fatal) throw error;
+			pending = String(error);
+		}
+		if (clock.now() > deadline) {
+			throw new Error(`timed out after ${SYNC_SECONDS}s waiting for Argo CD sync of ${digest.slice(0, 19)}: ${pending.slice(-600)}`);
+		}
+		await clock.sleep(500);
+	}
+}
 
 type Drill = { cluster: Cluster; values: Record<string, unknown> };
 
@@ -132,17 +200,22 @@ async function withoutFailedRequests(drill: Drill, during: () => Promise<void>):
 
 async function sync(drill: Drill, digest: string): Promise<void> {
 	const valuesObject = { ...drill.values, image: { repository: `${drill.cluster.inClusterRegistry}/backend`, digest } };
-	const patch = { spec: { source: { helm: { valuesObject } } }, operation: { sync: { syncOptions: ["CreateNamespace=true"] } } };
+	const syncOptions = ["CreateNamespace=true"];
+	const patch = { spec: { source: { helm: { valuesObject } } }, operation: { sync: { syncOptions } } };
 	await drill.cluster.kube(["patch", "application", "maf", "-n", "argocd", "--type", "merge", "-p", JSON.stringify(patch)]);
-	await waitFor(`Argo CD sync of ${digest.slice(0, 19)}`, 420, async () => {
-		const operation = (await get<Application>(drill.cluster, ["application", "maf", "-n", "argocd"])).status?.operationState;
-		if (operation?.syncResult?.source?.helm?.valuesObject?.image?.digest !== digest) return "sync not started";
-		if (operation.phase === "Succeeded") return undefined;
-		if (operation.phase === "Failed" || operation.phase === "Error") throw new Fatal(operation.message ?? operation.phase);
-		const message = operation.message;
-		if (message === undefined) return `${operation.phase}`;
-		return `${operation.phase}: ${message}`;
-	});
+	await awaitSync(
+		digest,
+		async () => {
+			const operation = (await get<Application>(drill.cluster, ["application", "maf", "-n", "argocd"])).status?.operationState;
+			if (operation === undefined) return undefined;
+			return { ...operation, digest: operation.syncResult?.source?.helm?.valuesObject?.image?.digest };
+		},
+		async () => {
+			await drill.cluster.kube(["annotate", "application", "maf", "-n", "argocd", "argocd.argoproj.io/refresh=hard", "--overwrite"]);
+			const retry = { operation: { sync: { syncOptions } } };
+			await drill.cluster.kube(["patch", "application", "maf", "-n", "argocd", "--type", "merge", "-p", JSON.stringify(retry)]);
+		},
+	);
 }
 
 async function healthy(drill: Drill, digest: string): Promise<void> {
@@ -169,9 +242,9 @@ async function installAddons(cluster: Cluster, manifests: string): Promise<void>
 		await cluster.kube(["apply", "--server-side", ...namespace, "-f", `${manifests}/${file}`], `install ${file}`);
 	}
 	await cluster.kube(["set", "env", "deployment/argocd-repo-server", "-n", "argocd", "ARGOCD_GPG_ENABLED=false"]);
-	for (const [namespace, name] of ADDON_DEPLOYMENTS) {
-		await waitFor(`deployment ${namespace}/${name}`, 300, async () => {
-			await cluster.kube(["rollout", "status", `deployment/${name}`, "-n", namespace, "--timeout=10s"]);
+	for (const [kind, namespace, name] of ADDON_WORKLOADS) {
+		await waitFor(`${kind} ${namespace}/${name}`, 300, async () => {
+			await cluster.kube(["rollout", "status", `${kind}/${name}`, "-n", namespace, "--timeout=10s"]);
 			return undefined;
 		});
 	}
