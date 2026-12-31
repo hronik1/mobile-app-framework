@@ -3,6 +3,7 @@ import {
 	type Access,
 	checkPlanJson,
 	contractFreshness,
+	hasModuleTests,
 	iamProbeProblems,
 	moduleDirs,
 	networkProbeProblems,
@@ -47,6 +48,7 @@ function moduleChecks(ctx: LayerContext, tools: string, module: string): StaticC
 	return [
 		step("tofu init", [`${tools}/tofu`, "init", "-backend=false", "-input=false"]),
 		step("tofu validate", [`${tools}/tofu`, "validate"]),
+		...(hasModuleTests(cwd) ? [step("tofu test", [`${tools}/tofu`, "test"])] : []),
 		step("tflint", [`${tools}/tflint`, "--chdir=."]),
 		step("trivy config", [`${tools}/trivy`, "config", "--quiet", "--exit-code", "1", "."]),
 	];

@@ -184,3 +184,9 @@ export function iamProbeProblems(observed: ReadonlyMap<string, Access>): string[
 		return got === probe.expect ? [] : [`${key}: expected ${probe.expect}, observed ${got}`];
 	});
 }
+
+export function hasModuleTests(moduleDir: string): boolean {
+	const dir = `${moduleDir}/tests`;
+	if (!existsSync(dir)) return false;
+	return readdirSync(dir).some((name) => name.endsWith(".tftest.hcl"));
+}
