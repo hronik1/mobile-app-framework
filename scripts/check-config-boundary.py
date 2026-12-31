@@ -6,7 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOTS = ("backend/app", "backend/scripts", "packages/verify/src", "ops/verify")
+ROOTS = (
+    "backend/app",
+    "backend/scripts",
+    "packages/verify/src",
+    "packages/deploy/src",
+    "ops/verify",
+)
 SUFFIXES = {".py", ".ts", ".tsx", ".js", ".mjs", ".sh"}
 CONFIG_FILES = {"backend/app/core/config.py"}
 NOT_SCANNED = re.compile(

@@ -14,7 +14,7 @@ from tree_sitter import Language, Node, Parser
 
 TYPESCRIPT = Language(tree_sitter_typescript.language_typescript())
 TSX = Language(tree_sitter_typescript.language_tsx())
-SENTINEL_ROOTS = ("packages/verify/", "scripts/")
+SENTINEL_ROOTS = ("packages/verify/", "packages/deploy/", "scripts/")
 TEST_PATH = re.compile(
     r"(^|/)(tests|__tests__|fixtures)/|\.(test|spec)\.[jt]sx?$|(^|/)test_[^/]*\.py$"
 )
