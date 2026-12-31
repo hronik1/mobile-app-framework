@@ -65,8 +65,10 @@ function freePort(): Promise<number> {
 		probe.once("error", reject);
 		probe.listen(0, "127.0.0.1", () => {
 			const address = probe.address();
-			const port = typeof address === "object" && address !== null ? address.port : 0;
-			probe.close(() => resolve(port));
+			probe.close(() => {
+				if (typeof address === "object" && address !== null) resolve(address.port);
+				else reject(new LLMError("MODEL_LOAD_FAILED", "probe server has no local address.port"));
+			});
 		});
 	});
 }
@@ -225,8 +227,8 @@ class Generation implements AsyncIterable<Token>, AsyncIterator<Token> {
 			return;
 		}
 		if (event.stop) return;
-		const text = event.content ?? "";
-		if (text.length === 0 || this.finished || this.returned) return;
+		const text = event.content;
+		if (text === undefined || text.length === 0 || this.finished || this.returned) return;
 		this.predictedTokens += 1;
 		this.firstTokenAt ??= performance.now();
 		this.queue.push(text);

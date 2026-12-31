@@ -1,4 +1,5 @@
 import { Stack } from "./compose";
+import { SetupError } from "./errors";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
 import { ensureTools } from "./tools";
@@ -11,7 +12,9 @@ export function parseChecks(output: string): Check[] {
 		const line = raw.trimEnd();
 		const match = /^(ok\s+|FAIL)\s+(.+)$/.exec(line);
 		if (match) {
-			checks.push({ name: match[2] ?? "", ok: match[1] !== "FAIL", detail: "" });
+			const name = match[2];
+			if (name === undefined) throw new SetupError(`migration check line has no name: ${line}`);
+			checks.push({ name, ok: match[1] !== "FAIL", detail: "" });
 		} else if (/^\s{5}\S/.test(raw) && checks.length > 0) {
 			const last = checks[checks.length - 1];
 			if (last && !last.ok) last.detail = last.detail ? `${last.detail}; ${raw.trim()}` : raw.trim();
@@ -26,7 +29,8 @@ export async function migrations(ctx: LayerContext): Promise<Outcome> {
 	try {
 		await stack.up(["db"]);
 		await stack.must(["run", "--rm", "--no-deps", "provision"], "provision");
-		const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+		let uid = "0:0";
+		if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 		const common = [
 			"run",
 			"--rm",

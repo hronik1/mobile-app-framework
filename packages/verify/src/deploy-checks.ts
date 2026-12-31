@@ -39,7 +39,11 @@ export function parseManifests(yaml: string): Manifest[] {
 }
 
 function images(manifest: Manifest): string[] {
-	if (manifest.kind === "Cluster") return [manifest.spec?.imageName ?? ""];
+	if (manifest.kind === "Cluster") {
+		const image = manifest.spec?.imageName;
+		if (!image) throw new Error(`Cluster/${manifest.metadata.name} has no spec.imageName`);
+		return [image];
+	}
 	if (!WORKLOADS.includes(manifest.kind)) return [];
 	const pod = manifest.spec?.template?.spec;
 	return [...(pod?.initContainers ?? []), ...(pod?.containers ?? [])].map((container) => container.image);

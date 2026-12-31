@@ -28,6 +28,9 @@ export async function playwright(ctx: LayerContext, layer: string, args: string[
 		await stack.up(["backend", "mailpit"]);
 		const address = async (service: string, port: string) =>
 			`http://${(await stack.must(["port", service, port], `find the ${service} port`)).out.trim()}`;
+		const superuser = stack.env.FIRST_SUPERUSER;
+		const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+		if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 		const api = await address("backend", "8000");
 		const tests = await run(["bunx", "playwright", "test", "--reporter=line,junit", `--output=${out}/${layer}-results`, ...args], {
 			cwd: frontend,
@@ -37,8 +40,8 @@ export async function playwright(ctx: LayerContext, layer: string, args: string[
 				PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit,
 				VITE_API_URL: api,
 				MAILPIT_HOST: await address("mailpit", "8025"),
-				FIRST_SUPERUSER: stack.env.FIRST_SUPERUSER ?? "",
-				FIRST_SUPERUSER_PASSWORD: stack.env.FIRST_SUPERUSER_PASSWORD ?? "",
+				FIRST_SUPERUSER: superuser,
+				FIRST_SUPERUSER_PASSWORD: superuserPassword,
 			},
 		});
 		const file = Bun.file(junit);

@@ -5,7 +5,7 @@ const ITEM = "666bd75a-844b-4a74-955c-0be132b9b510";
 const TRACE = "266d89c5c13892308387d652f18c5fc7";
 
 function exportLine(traceId: string, kind: number, service: string): string {
-	const span = { traceId, spanId: "a", kind };
+	const span = { traceId, spanId: "a", name: "n", kind };
 	return `${JSON.stringify({
 		resourceSpans: [
 			{ resource: { attributes: [{ key: "service.name", value: { stringValue: service } }] }, scopeSpans: [{ spans: [span] }] },

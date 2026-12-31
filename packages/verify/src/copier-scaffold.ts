@@ -31,10 +31,14 @@ export function parseAnswers(text: string): Record<string, string> {
 	for (const line of text.split("\n")) {
 		const match = /^([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*))?$/.exec(line);
 		if (!match) continue;
-		let value = (match[2] ?? "").trim();
+		const key = match[1];
+		if (key === undefined) throw new SetupError("answers line has no key");
+		const raw = match[2];
+		if (raw === undefined) throw new SetupError(`.copier-answers.yml: ${key} has no value`);
+		let value = raw.trim();
 		if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
 		else if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = JSON.parse(value) as string;
-		values[match[1] ?? ""] = value;
+		values[key] = value;
 	}
 	return values;
 }
@@ -43,9 +47,13 @@ export function parseFeatures(text: string): Record<string, string> {
 	const match = /^features:\s*\{(.*)\}\s*$/m.exec(text);
 	if (!match) return {};
 	const values: Record<string, string> = {};
-	for (const part of (match[1] ?? "").split(",")) {
+	const features = match[1];
+	if (features === undefined) throw new SetupError("framework.yml features line has no value");
+	for (const part of features.split(",")) {
 		const pair = /^\s*([a-z_]+):\s*(\S+)\s*$/.exec(part);
-		if (pair) values[pair[1] ?? ""] = pair[2] ?? "";
+		const feature = pair?.[1];
+		const choice = pair?.[2];
+		if (feature !== undefined && choice !== undefined) values[feature] = choice;
 	}
 	return values;
 }
@@ -54,7 +62,9 @@ export function envValues(text: string): Record<string, string> {
 	const values: Record<string, string> = {};
 	for (const line of text.split("\n")) {
 		const match = /^([A-Z_]+)=(.*)$/.exec(line);
-		if (match) values[match[1] ?? ""] = (match[2] ?? "").replace(/^"(.*)"$/, "$1");
+		const key = match?.[1];
+		const raw = match?.[2];
+		if (key !== undefined && raw !== undefined) values[key] = raw.replace(/^"(.*)"$/, "$1");
 	}
 	return values;
 }
@@ -63,9 +73,10 @@ export function secretProblems(text: string): string[] {
 	const values = envValues(text);
 	const problems: string[] = [];
 	if (text.includes("changethis")) problems.push(".env still contains changethis");
-	const secrets = SECRET_KEYS.map((key) => values[key] ?? "");
+	const secrets = SECRET_KEYS.map((key) => values[key]);
 	for (const [index, key] of SECRET_KEYS.entries()) {
-		if (secrets[index] === "") problems.push(`.env has no ${key}`);
+		const secret = secrets[index];
+		if (secret === undefined || secret === "") problems.push(`.env has no ${key}`);
 	}
 	if (new Set(secrets).size !== secrets.length) problems.push(".env secrets are not distinct");
 	return problems;

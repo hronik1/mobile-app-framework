@@ -83,12 +83,15 @@ async function must(cmd: string[], cwd: string, log: string, env: Record<string,
 }
 
 async function playwrightFlow(ctx: LayerContext, api: string, stack: Stack, resultPath: string): Promise<AppResult | string> {
+	const superuser = stack.env.FIRST_SUPERUSER;
+	const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+	if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 	const mobile = `${ctx.root}/mobile`;
 	const env = {
 		EXPO_PUBLIC_API_URL: api,
 		EXPO_PUBLIC_LLM: "fake",
-		FIRST_SUPERUSER: stack.env.FIRST_SUPERUSER ?? "",
-		FIRST_SUPERUSER_PASSWORD: stack.env.FIRST_SUPERUSER_PASSWORD ?? "",
+		FIRST_SUPERUSER: superuser,
+		FIRST_SUPERUSER_PASSWORD: superuserPassword,
 		E2E_RESULT_PATH: resultPath,
 	};
 	await must(["bun", "install", "--frozen-lockfile"], mobile, ctx.log);
@@ -101,14 +104,17 @@ async function playwrightFlow(ctx: LayerContext, api: string, stack: Stack, resu
 }
 
 async function maestroFlow(ctx: LayerContext, stack: Stack, title: string): Promise<AppResult | string> {
+	const superuser = stack.env.FIRST_SUPERUSER;
+	const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+	if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 	const result = await run(
 		[
 			"maestro",
 			"test",
 			"-e",
-			`EMAIL=${stack.env.FIRST_SUPERUSER ?? ""}`,
+			`EMAIL=${superuser}`,
 			"-e",
-			`PASSWORD=${stack.env.FIRST_SUPERUSER_PASSWORD ?? ""}`,
+			`PASSWORD=${superuserPassword}`,
 			"-e",
 			`ITEM_TITLE=${title}`,
 			"mobile/.maestro/login-and-items.yaml",
@@ -121,7 +127,8 @@ async function maestroFlow(ctx: LayerContext, stack: Stack, title: string): Prom
 	);
 	if (result.code !== 0) return `the Maestro flow failed, see ${ctx.log}`;
 	const hierarchy = await run(["maestro", "hierarchy"], { cwd: ctx.root, log: ctx.log });
-	const traceId = hierarchy.code === 0 ? (senderTraceId(hierarchy.out) ?? "") : "";
+	const traceId = hierarchy.code === 0 ? senderTraceId(hierarchy.out) : undefined;
+	if (traceId === undefined) return "the Maestro hierarchy shows no sender trace id";
 	const literal = title.replaceAll("'", "''");
 	const rows = await stack.compose(psqlArgs(stack.env, `SELECT id FROM item WHERE title = '${literal}' ORDER BY created_at DESC LIMIT 1`));
 	return parseAppResult(JSON.stringify({ title, itemId: rows.out.trim(), traceId }), "maestro");
@@ -171,11 +178,13 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 	const resultPath = `${out}/e2e-app-result.json`;
 	mkdirSync(traceDir, { recursive: true });
 	rmSync(resultPath, { force: true });
+	let uid = "0:0";
+	if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 	Object.assign(stack.env, {
 		COMPOSE_PROFILES: temporal ? "observability,temporal" : "observability",
 		VERIFY_OTEL: "1",
 		VERIFY_OTEL_DIR: traceDir,
-		VERIFY_USER: `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`,
+		VERIFY_USER: uid,
 		...(temporal ? { TEMPORAL_ENABLED: "true" } : {}),
 	});
 	const checks: { name: string; problem: string | null }[] = [];
@@ -199,9 +208,12 @@ export async function e2e(ctx: LayerContext, deps: MobileDeps = hostDeps): Promi
 		if (typeof flow === "string") return { kind: "fail", passed: 0, total: 1, failures: [flow] };
 		checks.push({ name: "app flow", problem: null });
 
+		const superuser = stack.env.FIRST_SUPERUSER;
+		const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+		if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 		client.setConfig({ baseUrl: api });
 		const login = await LoginService.loginAccessToken({
-			body: { username: stack.env.FIRST_SUPERUSER ?? "", password: stack.env.FIRST_SUPERUSER_PASSWORD ?? "" },
+			body: { username: superuser, password: superuserPassword },
 			throwOnError: false,
 		});
 		if (!login.data) return { kind: "fail", passed: 1, total: 5, failures: ["could not sign in through the generated client"] };

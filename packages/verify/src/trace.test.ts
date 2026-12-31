@@ -5,7 +5,7 @@ const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 const span = (over: Partial<Span>): Span => ({
 	traceId: TRACE,
 	spanId: "s",
-	parentSpanId: "",
+	parentSpanId: undefined,
 	name: "",
 	kind: 3,
 	service: "backend",
@@ -61,6 +61,20 @@ test("parseSpans reads the collector export and skips a half-written line", () =
 	});
 
 	expect(parseSpans(`${line}\n{"resourceSpans":[`)).toEqual([
-		span({ spanId: "a", name: "n", kind: 5, service: "worker", statement: "SELECT 1" }),
+		span({ spanId: "a", name: "n", kind: 5, service: "worker", statement: "SELECT 1", parentSpanId: undefined }),
 	]);
+});
+
+test("parseSpans fails naming a missing required span field", () => {
+	const full = { traceId: TRACE, spanId: "a", name: "n", kind: 5 };
+	const line = (fields: object, service?: string) => {
+		const attributes = service === undefined ? [] : [{ key: "service.name", value: { stringValue: service } }];
+		return `${JSON.stringify({ resourceSpans: [{ resource: { attributes }, scopeSpans: [{ spans: [fields] }] }] })}
+`;
+	};
+	for (const field of ["traceId", "spanId", "name", "kind"] as const) {
+		const rest = Object.fromEntries(Object.entries(full).filter(([key]) => key !== field));
+		expect(() => parseSpans(line(rest, "worker"))).toThrow(`OTLP span has no ${field}`);
+	}
+	expect(() => parseSpans(line(full))).toThrow("OTLP span has no resource attribute service.name");
 });

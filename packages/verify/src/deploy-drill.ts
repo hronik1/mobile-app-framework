@@ -139,7 +139,9 @@ async function sync(drill: Drill, digest: string): Promise<void> {
 		if (operation?.syncResult?.source?.helm?.valuesObject?.image?.digest !== digest) return "sync not started";
 		if (operation.phase === "Succeeded") return undefined;
 		if (operation.phase === "Failed" || operation.phase === "Error") throw new Fatal(operation.message ?? operation.phase);
-		return `${operation.phase}: ${operation.message ?? ""}`;
+		const message = operation.message;
+		if (message === undefined) return `${operation.phase}`;
+		return `${operation.phase}: ${message}`;
 	});
 }
 

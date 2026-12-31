@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { Stack } from "./compose";
+import { SetupError } from "./errors";
 import { parseJunit } from "./junit";
 import type { LayerContext } from "./layers";
 import type { Outcome } from "./result";
@@ -17,7 +18,8 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 	const traced = ctx.features.observability !== "none";
 	const workflows = ctx.features.async === "outbox+workflows";
 	const traceDir = `${out}/otel-${stack.project}`;
-	const uid = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+	let uid = "0:0";
+	if (process.getuid !== undefined && process.getgid !== undefined) uid = `${process.getuid()}:${process.getgid()}`;
 	mkdirSync(traceDir, { recursive: true });
 	rmSync(junit, { force: true });
 	if (traced) {
@@ -34,7 +36,12 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 		const workersBefore = await inspectWorkers((args) => stack.compose(args));
 		const beforeProblems = checkWorkersBefore(workersBefore);
 		const names = ["POSTGRES_PASSWORD", "APP_MIGRATOR_PASSWORD", "APP_RUNTIME_PASSWORD"];
-		await Bun.write(testDbEnv, names.map((n) => [n, stack.env[n] ?? ""].join("=")).join(String.fromCharCode(10)), { mode: 0o644 });
+		const testDbLines = names.map((n) => {
+			const value = stack.env[n];
+			if (!value) throw new SetupError(`.env.example has no ${n}`);
+			return `${n}=${value}`;
+		});
+		await Bun.write(testDbEnv, testDbLines.join(String.fromCharCode(10)), { mode: 0o644 });
 		const tests = await stack.compose([
 			"run",
 			"--rm",
@@ -68,11 +75,14 @@ export async function asyncLayer(ctx: LayerContext): Promise<Outcome> {
 			return { kind: "fail", passed: 0, total: 0, failures: [`pytest startup failed, see ${ctx.log}`] };
 		}
 		const counts = parseJunit(await file.text());
+		const superuser = stack.env.FIRST_SUPERUSER;
+		const superuserPassword = stack.env.FIRST_SUPERUSER_PASSWORD;
+		if (!superuser || !superuserPassword) throw new SetupError(".env.example has no FIRST_SUPERUSER or FIRST_SUPERUSER_PASSWORD");
 		const traceProblems = traced
 			? await checkTrace({
 					baseUrl: `http://${(await stack.must(["port", "backend", "8000"], "find the API port")).out.trim()}`,
-					username: stack.env.FIRST_SUPERUSER ?? "",
-					password: stack.env.FIRST_SUPERUSER_PASSWORD ?? "",
+					username: superuser,
+					password: superuserPassword,
 					exportFile: `${traceDir}/traces.jsonl`,
 					timeoutMs: TRACE_TIMEOUT_MS,
 				})

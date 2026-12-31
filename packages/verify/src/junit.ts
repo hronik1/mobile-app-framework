@@ -25,7 +25,11 @@ export function parseJunit(xml: string): JunitCounts {
 		const name = unescapeXml(`${classname ? `${classname}.` : ""}${attr(open, "name") ?? "?"}`);
 		const failure = /<(failure|error)\b([^>]*)>?/.exec(body);
 		if (failure) {
-			const message = unescapeXml(attr(failure[2] ?? "", "message") ?? failure[1] ?? "failed");
+			const attributes = failure[2];
+			let message = attributes === undefined ? undefined : attr(attributes, "message");
+			if (message === undefined) message = failure[1];
+			if (message === undefined) message = "failed";
+			message = unescapeXml(message);
 			failures.push(`${name}: ${message.split("\n")[0]}`);
 		} else if (/<skipped\b/.test(body)) {
 			skipped += 1;

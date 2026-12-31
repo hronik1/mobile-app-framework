@@ -61,7 +61,9 @@ function staticChecks(ctx: LayerContext, helm: string): StaticCheck[] {
 		const manifests = parseManifests(result.out);
 		return [...imageProblems(manifests), ...serviceLinkProblems(manifests), ...waveProblems(manifests)];
 	};
-	const imageWorkers = Number(/"--workers", "(\d+)"/.exec(readFileSync(`${ctx.root}/backend/Dockerfile`, "utf8"))?.[1]);
+	const workers = /"--workers", "(\d+)"/.exec(readFileSync(`${ctx.root}/backend/Dockerfile`, "utf8"))?.[1];
+	if (workers === undefined) throw new SetupError("backend/Dockerfile has no --workers value");
+	const imageWorkers = Number(workers);
 	const variants = [...ENVS.map((env) => ({ env, label: env, extra: [] })), { env: "ci", label: "ci + optional", extra: OPTIONAL }];
 
 	return [
