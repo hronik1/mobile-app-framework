@@ -20,7 +20,6 @@ TEST_PATH = re.compile(
 )
 WORKFLOWS = ".github/workflows/"
 VERIFY_RUN = re.compile(r"(^|[\s;&|(])\./verify\b|packages/verify\b")
-VERIFY_TREE = "packages/verify/**"
 IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"']+)["']""",
     re.MULTILINE,
@@ -423,12 +422,11 @@ def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
                     )
                 )
                 continue
-            if VERIFY_TREE in patterns and not any(p.startswith("!") for p in patterns):
-                continue
             deps = transitive_imports(root, "packages/verify/src/cli.ts", set(paths))
+            deps |= {"verify"} & set(paths)
             missing = sorted(d for d in deps if not path_matches(d, patterns))
             if missing:
-                detail = f"on.{event}.paths misses {', '.join(missing[:5])}; add {VERIFY_TREE}"
+                detail = f"on.{event}.paths misses {', '.join(missing[:5])}; add patterns that cover them"
                 findings.append((path, line, "path-filter", detail))
     return findings
 
@@ -560,23 +558,29 @@ label = "a" if flag else "b"
                 "packages/verify/src/cli.ts", ["packages/**", "!packages/verify/**"]
             )
         )
-        cli = 'import { helper } from "./errors";\nexport const cli = helper;\n'
         base = {
-            "packages/verify/src/cli.ts": cli,
+            "verify": "#!/usr/bin/env bash\n",
+            "mobile/outside.ts": "export const outside = 1;\n",
+            "packages/verify/src/cli.ts": 'import { helper } from "./errors";\nexport * from "../../../mobile/outside";\n',
             "packages/verify/src/errors.ts": "export const helper = 1;\n",
         }
         flow = ".github/workflows/verify-deploy.yml"
         head = "on:\n  pull_request:\n    paths:\n"
         tail = "jobs:\n  d:\n    steps:\n      - run: ./verify deploy\n"
-        self.repo({**base, flow: head + "      - packages/verify/**\n" + tail}, 0)
+        sep = "\n      - "
+
+        def paths(*entries: str) -> dict[str, str]:
+            return {**base, flow: head + "      - " + sep.join(entries) + "\n" + tail}
+
+        full = ["verify", "packages/verify/**", "mobile/outside.ts"]
+        self.repo(paths(*full), 0)
         self.repo(
-            {**base, flow: head + "      - packages/verify/src/deploy.ts\n" + tail},
+            paths("verify", "packages/verify/src/deploy.ts", "mobile/outside.ts"),
             1,
-            "path-filter",
             "errors.ts",
         )
-        listed = "      - packages/verify/src/cli.ts\n      - packages/verify/src/errors.ts\n"
-        self.repo({**base, flow: head + listed + tail}, 0)
+        self.repo(paths(*full[:2]), 1, "path-filter", "mobile/outside.ts")
+        self.repo(paths(*full[1:]), 1, "path-filter", "misses verify;")
         self.repo(
             {"packages/verify/src/a.ts": 'const user = env.USER ?? "";\n'},
             1,

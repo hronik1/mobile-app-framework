@@ -6,6 +6,12 @@ on:
       - ops/deploy/**
       - backend/Dockerfile
       - packages/verify/**
+      - verify
+      - mobile/scripts/maestro-flows.ts
+      - mobile/src/client/**
+      - mobile/src/llm/types.ts
+      - packages/llm/src/types.ts
+      - packages/tokens/src/**
       - .github/workflows/verify-deploy.yml
   workflow_dispatch:
 
