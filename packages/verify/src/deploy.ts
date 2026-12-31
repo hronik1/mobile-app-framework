@@ -2,12 +2,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import { cloudLeaks } from "./cloud-leak";
 import {
 	budgetProblems,
+	checkDeployPackageTypes,
+	checkDeployWorkflows,
+	checkSingleDeployDriver,
 	imageProblems,
 	isRecord,
 	lookupProblems,
 	mergeValues,
 	type PoolValues,
 	parseManifests,
+	runDeployPackageTests,
 	serviceLinkProblems,
 	waveProblems,
 } from "./deploy-checks";
@@ -68,6 +72,10 @@ function staticChecks(ctx: LayerContext, helm: string): StaticCheck[] {
 	const variants = [...ENVS.map((env) => ({ env, label: env, extra: [] })), { env: "ci", label: "ci + optional", extra: OPTIONAL }];
 
 	return [
+		{ name: "one deploy driver", problems: () => checkSingleDeployDriver(ctx.root) },
+		{ name: "deploy workflows", problems: () => checkDeployWorkflows(ctx.root) },
+		{ name: "packages/deploy tests", problems: () => runDeployPackageTests(ctx.root, ctx.log) },
+		{ name: "packages/deploy types", problems: () => checkDeployPackageTypes(ctx.root, ctx.log) },
 		{ name: "no AWS identifiers outside the AWS module", problems: () => cloudLeaks(ctx.root) },
 		{
 			name: "no lookup in templates",

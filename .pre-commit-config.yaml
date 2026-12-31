@@ -92,9 +92,9 @@ repos:
 
       - id: verify-biome
         name: biome check verify runner
-        entry: bunx biome check packages/verify packages/tokens ops/verify
+        entry: bunx biome check packages/verify packages/tokens packages/deploy ops/verify
         language: unsupported
-        files: ^(packages/(verify|tokens)/|ops/verify/|frontend/biome\.json$)
+        files: ^(packages/(verify|tokens|deploy)/|ops/verify/|frontend/biome\.json$)
         pass_filenames: false
 
       - id: verify-runner
@@ -105,10 +105,10 @@ repos:
         pass_filenames: false
 
       - id: knip
-        name: knip unused code in verify and tokens
-        entry: bunx --bun knip -W packages/verify -W packages/tokens
+        name: knip unused code in verify, tokens, and deploy
+        entry: bunx --bun knip -W packages/verify -W packages/tokens -W packages/deploy
         language: unsupported
-        files: ^(packages/(verify|tokens)/|package\.json$|bun\.lock$)
+        files: ^(packages/(verify|tokens|deploy)/|package\.json$|bun\.lock$)
         pass_filenames: false
 
       - id: design-tokens

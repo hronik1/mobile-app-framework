@@ -6,6 +6,9 @@ on:
       - ops/deploy/**
       - backend/Dockerfile
       - packages/verify/**
+      - packages/deploy/**
+      - deploy
+      - framework.yml
       - verify
       - mobile/scripts/maestro-flows.ts
       - mobile/src/client/**
@@ -13,6 +16,8 @@ on:
       - packages/llm/src/types.ts
       - packages/tokens/src/**
       - .github/workflows/verify-deploy.yml
+      - .github/workflows/deploy*.yml
+      - .github/workflows/deploy*.yaml
   workflow_dispatch:
 
 concurrency:

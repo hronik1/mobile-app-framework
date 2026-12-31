@@ -388,7 +388,7 @@ Decision: workflows and people reach deploy tooling through one command, `./depl
 - Inputs are explicit arguments. A command reads nothing from the caller's environment except credentials.
 - Exit codes match `./verify`: 0 pass, 1 fail, 2 setup error.
 - A driver is thin and stateless. Deployed state lives in the values files in git, and Terraform state lives in S3.
-- A lint in `./verify deploy` fails if a workflow file calls anything but `./deploy` and `./verify`.
+- A lint in `./verify deploy` fails if a `run` step in `.github/workflows/deploy*.yml` or `deploy*.yaml` calls anything but `./deploy` and `./verify`.
 
 **Conformance test.** One test, run against every driver. It deploys a known image, promotes a second image, rolls back, and checks what is serving after each step through `./deploy status` and `/api/v1/meta`. `actions-argo` runs it on k3d in `./verify deploy`. A commercial driver runs it nightly, against a pre-prod-like environment on a free vendor account. The API key is a CI secret. A vendor change that breaks the driver shows up the next morning.
 
