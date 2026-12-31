@@ -115,6 +115,12 @@ Compose runs MinIO and creates the `app` bucket. Set `MINIO_ROOT_PASSWORD` in `.
 
 Valkey is off by default. To add it and to use the APIs, see [backend/README.md](backend/README.md#cache).
 
+## Deployment
+
+`./deploy <plan|infra|rollback|status> <env>` and `./deploy promote <env> <digest>` run the driver named by `features.deploy_driver` in `framework.yml`. Add `--json` for machine-readable output. The driver lives in `ops/deploy/drivers/<name>/index.ts` and exports `createDriver(repoRoot)`, which returns a `DeployDriver` from `packages/deploy/src/contract.ts`.
+
+`runDriverConformance` in `packages/deploy/src/conformance.ts` checks a driver against an environment with no release. The environment's `/api/v1/meta` endpoint must return the serving image as `image_digest`.
+
 ## Docker Compose Files and Environment Variables
 
 The main `compose.yml` file contains the configuration shared by the whole stack. Docker Compose loads it automatically.
