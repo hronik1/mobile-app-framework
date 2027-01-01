@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connect } from "node:tls";
+import { actionsArgoConformance } from "./deploy-argo";
 import { isRecord } from "./deploy-checks";
 import { Cluster, Fatal, HTTPS_NODE_PORT, waitFor } from "./deploy-cluster";
 import { SetupError } from "./errors";
@@ -408,7 +409,7 @@ async function diagnose(cluster: Cluster): Promise<void> {
 
 export async function drill(ctx: LayerContext): Promise<{ passed: number; total: number; failures: string[] }> {
 	if (!(await dockerReachable())) throw new SetupError("Docker is not reachable. Run ./verify doctor");
-	const tools = await ensureTools(ctx.root, ctx.log, ["helm", "kubectl", "k3d", ...ADDONS]);
+	const tools = await ensureTools(ctx.root, ctx.log, ["helm", "kubectl", "k3d", "tofu", ...ADDONS]);
 	const cluster = new Cluster(ctx.root, tools, ctx.log);
 	const parsed: unknown = Bun.YAML.parse(readFileSync(`${ctx.root}/ops/deploy/values/ci.yaml`, "utf8"));
 	if (!isRecord(parsed) || !isRecord(parsed.api)) throw new SetupError("ops/deploy/values/ci.yaml has no api section");
@@ -436,6 +437,12 @@ export async function drill(ctx: LayerContext): Promise<{ passed: number; total:
 		["sync: waves, Postgres, migration, ingress over TLS", () => firstSync(state, v1)],
 		["canary upgrade with no failed requests", () => upgrade(state, v2)],
 		["abort a broken canary, roll back the digest", () => rollback(state, v2, broken)],
+		[
+			"actions-argo driver conformance through Git, Argo CD, and Rollouts",
+			async () => {
+				await actionsArgoConformance(cluster, ctx.root, tools, { a: v1, b: v2 });
+			},
+		],
 	];
 
 	let passed = 0;

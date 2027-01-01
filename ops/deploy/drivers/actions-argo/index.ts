@@ -145,8 +145,11 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 
 	function liveConfig(env: Env) {
 		const prefix = `DEPLOY_${env.toUpperCase()}`;
-		const meta = options.metaUrl ?? process.env[`${prefix}_META_URL`];
-		const context = options.kubeContext ?? process.env[`${prefix}_KUBE_CONTEXT`];
+		// external: GitHub Actions sets an environment variable to an empty string when its repository variable is unset.
+		const envMeta = process.env[`${prefix}_META_URL`];
+		const envContext = process.env[`${prefix}_KUBE_CONTEXT`];
+		const meta = options.metaUrl ?? (envMeta === "" ? undefined : envMeta);
+		const context = options.kubeContext ?? (envContext === "" ? undefined : envContext);
 		if (context !== undefined && context.trim() === "") throw new DeploySetupError(`${prefix}_KUBE_CONTEXT is empty`);
 		return {
 			url: meta === undefined ? undefined : liveUrl(meta, options.metaUrl === undefined ? `${prefix}_META_URL` : "metaUrl"),

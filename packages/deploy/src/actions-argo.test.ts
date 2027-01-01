@@ -238,6 +238,23 @@ test("plan renders Helm and status verifies live health", async () => {
 	expect(await d.status("preprod")).toEqual(live);
 	expect(await driver(false).status("preprod")).toEqual({ ...live, rollout: "none", healthy: false });
 
+	const savedMeta = process.env.DEPLOY_PREPROD_META_URL;
+	const savedContext = process.env.DEPLOY_PREPROD_KUBE_CONTEXT;
+	try {
+		process.env.DEPLOY_PREPROD_META_URL = "";
+		process.env.DEPLOY_PREPROD_KUBE_CONTEXT = "";
+		expect(await driver(false).status("preprod")).toEqual({ ...live, rollout: "none", healthy: false });
+		process.env.DEPLOY_PREPROD_META_URL = server.url.origin;
+		expect(await driver(false).status("preprod")).toEqual(live);
+		process.env.DEPLOY_PREPROD_META_URL = "invalid";
+		await expect(driver(false).status("preprod")).rejects.toThrow("DEPLOY_PREPROD_META_URL");
+	} finally {
+		if (savedMeta === undefined) delete process.env.DEPLOY_PREPROD_META_URL;
+		else process.env.DEPLOY_PREPROD_META_URL = savedMeta;
+		if (savedContext === undefined) delete process.env.DEPLOY_PREPROD_KUBE_CONTEXT;
+		else process.env.DEPLOY_PREPROD_KUBE_CONTEXT = savedContext;
+	}
+
 	const plan = (await d.plan("preprod")).summary;
 	expect(plan).toContain("compared with env/preprod");
 	expect(plan).toContain("no chart changes");

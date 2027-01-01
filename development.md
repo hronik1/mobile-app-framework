@@ -123,6 +123,12 @@ The `actions-argo` driver reads and updates deployment state on the `origin` rem
 
 `runDriverConformance` in `packages/deploy/src/conformance.ts` checks a driver against an environment with no release. The environment's `/api/v1/meta` endpoint must return the serving image as `image_digest`.
 
+### GitHub Actions deployment
+
+`.github/workflows/deploy.yml` renders a read-only Helm plan for each environment on every pull request. Pushes to `main` report the status of both environments, except pushes that change only `ops/deploy/values/`. Kargo promotes newly published images to pre-prod. Run the workflow manually to execute `plan`, `infra`, `promote`, `rollback`, or `status`. Commands that change deployment state run only when the workflow is dispatched from `main`.
+
+Set the repository variables `DEPLOY_PREPROD_META_URL` and `DEPLOY_PROD_META_URL` to the base URLs of the environments to check live health. For `infra`, set `AWS_ROLE_ARN_PREPROD`, `AWS_ROLE_ARN_PROD`, and `AWS_REGION` to configure the OIDC roles and AWS region. Pass `--pinned-tools` to `./deploy` to use the checksum-verified Linux tools pinned for `./verify`.
+
 ### Argo CD and Kargo setup
 
 Before applying the manifests, replace `https://github.com/mobile-app-framework/mobile-app-framework.git` in `ops/deploy/argo/` and `ops/deploy/kargo/` with your repository URL. Set the image repository in `ops/deploy/kargo/warehouse.yaml` and both Kargo stages to match `image.repository` in `ops/deploy/chart/values.yaml`. Publish backend images with the full Git commit SHA as the tag. The Kargo manifests target Kargo v1.12.

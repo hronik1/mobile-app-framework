@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { runDeployCli } from "./cli";
 import { createDriver } from "./fixtures/driver";
 import { loadDeployDriver } from "./loader";
@@ -120,3 +120,32 @@ test("in-process CLI reports malformed driver output as a failure", async () => 
 	expect(code).toBe(1);
 	expect(errors.join("\n")).toContain("has no digest");
 });
+
+test("pinned tools precede PATH and are used for Helm rendering", async () => {
+	const saved = process.env.PATH;
+	let observed: string | undefined;
+	try {
+		process.env.PATH = "/nonexistent-deploy-tools";
+		const code = await runDeployCli(["plan", "preprod", "--pinned-tools"], {
+			repoRoot: root,
+			stdout: () => {},
+			stderr: () => {},
+			loadDriver: async () => {
+				observed = process.env.PATH;
+				return createDriver(root);
+			},
+		});
+		expect(code).toBe(0);
+		expect(observed?.startsWith(join(repo, "verify-out/tools"))).toBe(true);
+		const result = Bun.spawnSync([join(repo, "deploy"), "plan", "preprod", "--pinned-tools"], {
+			cwd: repo,
+			env: { ...process.env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
+		});
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout.toString()).toMatch(/preprod: rendered [1-9][0-9]* resources/);
+	} finally {
+		if (saved === undefined) delete process.env.PATH;
+		else process.env.PATH = saved;
+	}
+}, 60_000);

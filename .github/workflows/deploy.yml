@@ -1,0 +1,161 @@
+name: deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - ops/deploy/values/**
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Deploy command to run
+        required: true
+        type: choice
+        options:
+          - plan
+          - infra
+          - promote
+          - rollback
+          - status
+      env:
+        description: Target environment
+        required: true
+        type: choice
+        options:
+          - preprod
+          - prod
+      digest:
+        description: "Image digest for promote: sha256:<64 lowercase hex>"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rendered-diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-pr-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: ./deploy plan preprod --pinned-tools
+      - run: ./deploy plan prod --pinned-tools
+
+  inspect:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.command == 'plan' || inputs.command == 'status'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-inspect-${{ github.event_name }}
+      cancel-in-progress: true
+    env:
+      DEPLOY_PREPROD_META_URL: ${{ vars.DEPLOY_PREPROD_META_URL }}
+      DEPLOY_PROD_META_URL: ${{ vars.DEPLOY_PROD_META_URL }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - name: Report pre-prod status after merge
+        if: github.event_name == 'push'
+        run: ./deploy status preprod --pinned-tools
+      - name: Report production status after merge
+        if: github.event_name == 'push'
+        run: ./deploy status prod --pinned-tools
+      - name: Run the requested read-only command
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DEPLOY_COMMAND: ${{ inputs.command }}
+          DEPLOY_ENV: ${{ inputs.env }}
+        run: ./deploy "$DEPLOY_COMMAND" "$DEPLOY_ENV" --pinned-tools
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.command == 'infra' || inputs.command == 'promote' || inputs.command == 'rollback')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-environment
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    env:
+      DEPLOY_PREPROD_META_URL: ${{ vars.DEPLOY_PREPROD_META_URL }}
+      DEPLOY_PROD_META_URL: ${{ vars.DEPLOY_PROD_META_URL }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - name: Configure AWS credentials for preprod
+        if: inputs.command == 'infra' && inputs.env == 'preprod'
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN_PREPROD }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Configure AWS credentials for prod
+        if: inputs.command == 'infra' && inputs.env == 'prod'
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN_PROD }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Apply infrastructure
+        if: inputs.command == 'infra'
+        env:
+          DEPLOY_ENV: ${{ inputs.env }}
+        run: ./deploy infra "$DEPLOY_ENV" --pinned-tools
+      - name: Promote the requested digest
+        if: inputs.command == 'promote'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: "!gh auth git-credential"
+          DEPLOY_ENV: ${{ inputs.env }}
+          DEPLOY_DIGEST: ${{ inputs.digest }}
+        run: ./deploy promote "$DEPLOY_ENV" "$DEPLOY_DIGEST" --pinned-tools
+      - name: Roll back the requested environment
+        if: inputs.command == 'rollback'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: "!gh auth git-credential"
+          DEPLOY_ENV: ${{ inputs.env }}
+        run: ./deploy rollback "$DEPLOY_ENV" --pinned-tools
