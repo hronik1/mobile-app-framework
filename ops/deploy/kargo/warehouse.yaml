@@ -1,0 +1,26 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: maf
+  namespace: maf
+spec:
+  interval: 2m
+  freightCreationPolicy: Automatic
+  subscriptions:
+    - name: backend
+      image:
+        repoURL: ghcr.io/mobile-app-framework/backend
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes:
+          - ^[a-f0-9]{40}$
+    - name: source
+      git:
+        repoURL: https://github.com/mobile-app-framework/mobile-app-framework.git
+        branch: main
+        commitSelectionStrategy: NewestFromBranch
+        excludePaths:
+          - "glob:ops/deploy/values/**"
+  freightCreationCriteria:
+    expression: >-
+      imageFrom('ghcr.io/mobile-app-framework/backend').Tag ==
+      commitFrom('https://github.com/mobile-app-framework/mobile-app-framework.git').ID

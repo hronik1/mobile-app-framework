@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     FLAGD_HOST: str = "localhost"
     FLAGD_PORT: int = 8015
     MIN_SUPPORTED_APP_VERSION: str = "0.0.0"
+    IMAGE_DIGEST: str | None = Field(default=None, pattern=r"^sha256:[a-f0-9]{64}$")
 
     @field_validator("MIN_SUPPORTED_APP_VERSION")
     @classmethod

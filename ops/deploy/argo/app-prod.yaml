@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: maf-prod
+  namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: maf:prod
+spec:
+  project: maf
+  source:
+    repoURL: https://github.com/mobile-app-framework/mobile-app-framework.git
+    targetRevision: main
+    path: ops/deploy/chart
+    helm:
+      releaseName: maf
+      valueFiles:
+        - ../values/prod.yaml
+      fileParameters:
+        - name: flagd.flags
+          path: ../flags/flags.json
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      name: api-canary
+      jsonPointers:
+        - /spec/selector/rollouts-pod-template-hash
+        - /metadata/annotations/argo-rollouts.argoproj.io~1managed-by-rollouts

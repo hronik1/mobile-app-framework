@@ -328,7 +328,7 @@ Each layer has one tool and one trigger. A change to one layer never runs anothe
 3. Revert the digest bump commit in `ops/deploy/values/`: on `env/preprod` for pre-prod, on `main` for prod. The revert gets review after the fact.
 4. Resume auto-sync.
 
-The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `docs/runbooks/rollback.md`.
+The rollback drill in `./verify deploy` runs steps 1 to 3 on k3d. The steps are also a runbook in `ops/deploy/ROLLBACK.md`.
 
 PR: 19 for the chart, hooks, and drill. 21 and 22 for `./deploy` and the driver, see [Deploy drivers](#deploy-drivers).
 

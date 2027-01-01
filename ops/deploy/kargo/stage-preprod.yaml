@@ -1,0 +1,70 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: preprod
+  namespace: maf
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: maf
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/mobile-app-framework/mobile-app-framework.git
+        - name: imageRepo
+          value: ghcr.io/mobile-app-framework/backend
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - commit: ${{ commitFrom(vars.gitRepo).ID }}
+                path: ./src
+              - branch: env/preprod
+                create: true
+                path: ./out
+        - uses: git-clear
+          config:
+            path: ./out
+        - uses: copy
+          config:
+            inPath: ./src/ops/deploy
+            outPath: ./out/ops/deploy
+        - uses: yaml-update
+          config:
+            path: ./out/ops/deploy/values/preprod.yaml
+            updates:
+              - key: image.digest
+                value: ${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./out
+            message: "deploy: promote ${{ imageFrom(vars.imageRepo).Digest }} to preprod"
+        - uses: git-push
+          config:
+            path: ./out
+        - uses: argocd-update
+          config:
+            apps:
+              - name: maf-preprod
+                namespace: argocd
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.commit.commit }}
+                    updateTargetRevision: false
+        - uses: argocd-wait
+          retry:
+            timeout: 15m
+          config:
+            apps:
+              - name: maf-preprod
+                namespace: argocd
+                waitFor:
+                  - health
+                  - sync
+                  - operation
