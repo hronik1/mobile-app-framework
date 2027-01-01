@@ -61,7 +61,6 @@ def test_meta_has_the_versions_and_only_public_flags(
     assert client.get(META).json() == {
         "api_version": "v1",
         "min_supported_app_version": "1.4.0",
-        "image_digest": None,
         "flags": {WELCOME_BANNER.key: "Hi"},
     }
 
@@ -90,7 +89,10 @@ def test_meta_reports_the_image_digest_from_the_environment(
     response = client.get(META)
 
     assert response.status_code == 200
-    assert response.json()["image_digest"] == expected
+    if expected is None:
+        assert "image_digest" not in response.json()
+    else:
+        assert response.json()["image_digest"] == expected
 
 
 @pytest.mark.usefixtures("targeted")

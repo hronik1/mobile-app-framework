@@ -9,7 +9,7 @@ from app.schemas import MetaPublic
 router = APIRouter(prefix="/meta", tags=["meta"])
 
 
-@router.get("")
+@router.get("", response_model_exclude_none=True)
 def read_meta(user: OptionalUser) -> MetaPublic:
     context = None
     if user:
