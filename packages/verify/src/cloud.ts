@@ -13,6 +13,7 @@ import {
 } from "./cloud-checks";
 import { isRecord } from "./deploy-checks";
 import { SetupError } from "./errors";
+import { parityProblems } from "./infra-parity";
 import type { LayerContext } from "./layers";
 import { run } from "./proc";
 import type { Outcome } from "./result";
@@ -20,7 +21,7 @@ import { ensureTools } from "./tools";
 
 type StaticCheck = { name: string; problems: () => string[] | Promise<string[]> };
 
-async function planProblems(ctx: LayerContext): Promise<string[]> {
+export async function planProblems(ctx: LayerContext): Promise<string[]> {
 	const request = parsePlanRequest(ctx.passthrough);
 	if (request === undefined) return [];
 	const file = Bun.file(request.path.startsWith("/") ? request.path : `${ctx.root}/${request.path}`);
@@ -58,6 +59,7 @@ export async function cloud(ctx: LayerContext): Promise<Outcome> {
 	const checks: StaticCheck[] = [
 		{ name: "contract doc fresh", problems: () => contractFreshness(ctx.root) },
 		{ name: "plan has no destroy or replace", problems: () => planProblems(ctx) },
+		{ name: "preprod and prod parity", problems: () => parityProblems(ctx.root) },
 	];
 	const modules = moduleDirs(ctx.root);
 	if (modules.length > 0) {
