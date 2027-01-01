@@ -119,6 +119,8 @@ Valkey is off by default. To add it and to use the APIs, see [backend/README.md]
 
 `./deploy <plan|infra|rollback|status> <env>` and `./deploy promote <env> <digest>` run the driver named by `features.deploy_driver` in `framework.yml`. Add `--json` for machine-readable output. The driver lives in `ops/deploy/drivers/<name>/index.ts` and exports `createDriver(repoRoot)`, which returns a `DeployDriver` from `packages/deploy/src/contract.ts`.
 
+The `actions-argo` driver reads and updates deployment state on the `origin` remote, or in the local repository when no remote exists. Set git `user.name` and `user.email`, or the corresponding `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables, before creating deployment commits. Production promotions and rollbacks open pull requests against `main`. To verify a live environment, set `DEPLOY_PREPROD_META_URL` or `DEPLOY_PROD_META_URL` to its base URL. Set `DEPLOY_PREPROD_KUBE_CONTEXT` or `DEPLOY_PROD_KUBE_CONTEXT` to its kubeconfig context to also check Argo CD and the Rollout.
+
 `runDriverConformance` in `packages/deploy/src/conformance.ts` checks a driver against an environment with no release. The environment's `/api/v1/meta` endpoint must return the serving image as `image_digest`.
 
 ### Argo CD and Kargo setup

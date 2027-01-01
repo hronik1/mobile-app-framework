@@ -7,7 +7,7 @@ Use this runbook when a release is unhealthy. If the canary analysis fails at 10
 Kargo automatically promotes new freight to pre-prod. Before you roll back, set `autoPromotionEnabled: false` for the affected stage in the Kargo `ProjectConfig` named `maf`, in namespace `maf`. Also terminate any Kargo `Promotion` that is running for that stage. This prevents Kargo from deploying the bad release again.
 
 1. Run `./deploy status preprod` or `./deploy status prod` and record the current digest.
-2. Run `./deploy rollback preprod` or `./deploy rollback prod`. The command writes the previous `image.digest` to `ops/deploy/values/preprod.yaml` on `env/preprod`, or to `ops/deploy/values/prod.yaml` on `main`.
+2. Run `./deploy rollback preprod` or `./deploy rollback prod`. The command writes the previous `image.digest` to `ops/deploy/values/preprod.yaml` on `env/preprod`, or opens a pull request against `main` that changes `ops/deploy/values/prod.yaml`.
 3. Wait for the rollback to finish. Verify the [serving image](#verify-the-rollback).
 4. Merge a fix to `main`. After the fixed image is published, restore `autoPromotionEnabled` to its previous value in the Kargo `ProjectConfig`.
 
