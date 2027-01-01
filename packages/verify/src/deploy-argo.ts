@@ -8,9 +8,7 @@ import type { Cluster } from "./deploy-cluster";
 import { SetupError } from "./errors";
 import { run } from "./proc";
 
-const GIT_PORT = 9418;
-const REPO_URL = `git://host.k3d.internal:${GIT_PORT}/repo.git`;
-const INGRESS_HOST = "api.localhost";
+const INGRESS_HOST = "preprod.localhost";
 const INGRESS_HEALTH = 'hs = {}\nhs.status = "Healthy"\nreturn hs\n';
 
 type Background = { stop: () => Promise<void>; kill: () => void };
@@ -26,6 +24,13 @@ function background(cmd: string[], cwd: string): Background {
 			await proc.exited;
 		},
 	};
+}
+
+function freePort(): number {
+	const listener = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data() {} } });
+	const { port } = listener;
+	listener.stop(true);
+	return port;
 }
 
 async function must(cmd: string[], cwd: string): Promise<string> {
@@ -112,6 +117,7 @@ export async function actionsArgoConformance(
 		let preprod = readFileSync(join(work, preprodPath), "utf8");
 		preprod = replaceOnce(preprod, /^ {2}host: preprod\.example\.com$/, `  host: ${INGRESS_HOST}`, preprodPath);
 		preprod = replaceOnce(preprod, /^ {2}clusterIssuer: letsencrypt$/, "  clusterIssuer: selfsigned", preprodPath);
+		preprod = replaceOnce(preprod, /^ {4}pause: 15s$/, "    pause: 3s", preprodPath);
 		writeFileSync(join(work, preprodPath), preprod);
 		const chartPath = "ops/deploy/chart/values.yaml";
 		writeFileSync(
@@ -130,9 +136,11 @@ export async function actionsArgoConformance(
 		await git("commit", "-qm", "verify: point preprod at the k3d registry");
 		await git("push", "-q", "origin", "main");
 
+		const gitPort = freePort();
+		const repoUrl = `git://host.k3d.internal:${gitPort}/repo.git`;
 		servers.push(
 			background(
-				["git", "daemon", "--reuseaddr", "--export-all", "--listen=0.0.0.0", `--port=${GIT_PORT}`, `--base-path=${join(dir, "git")}`],
+				["git", "daemon", "--reuseaddr", "--export-all", "--listen=0.0.0.0", `--port=${gitPort}`, `--base-path=${join(dir, "git")}`],
 				root,
 			),
 		);
@@ -147,7 +155,7 @@ export async function actionsArgoConformance(
 			"--type",
 			"merge",
 			"-p",
-			JSON.stringify({ spec: { sourceRepos: [REPO_URL] } }),
+			JSON.stringify({ spec: { sourceRepos: [repoUrl] } }),
 		]);
 		await cluster.kube(["apply", "-f", join(root, "ops/deploy/argo/app-preprod.yaml")]);
 		await cluster.kube([
@@ -159,7 +167,7 @@ export async function actionsArgoConformance(
 			"--type",
 			"merge",
 			"-p",
-			JSON.stringify({ spec: { source: { repoURL: REPO_URL } } }),
+			JSON.stringify({ spec: { source: { repoURL: repoUrl } } }),
 		]);
 		await cluster.apply(
 			{

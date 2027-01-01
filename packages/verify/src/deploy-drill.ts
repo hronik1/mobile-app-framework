@@ -398,7 +398,9 @@ async function diagnose(cluster: Cluster): Promise<void> {
 	for (const args of [
 		["get", "pods,jobs,rollouts,clusters.postgresql.cnpg.io,ingress", "-A", "-o", "wide"],
 		["get", "application", "maf", "-n", "argocd", "-o", "yaml"],
+		["get", "application", "maf-preprod", "-n", "argocd", "-o", "yaml"],
 		["get", "events", "-n", NS, "--sort-by=.lastTimestamp"],
+		["get", "events", "-n", "app", "--sort-by=.lastTimestamp"],
 		["logs", "-n", NS, "job/prestart", "--tail=60"],
 		["logs", "-n", NS, "deployment/flagd", "--previous", "--tail=20"],
 		["logs", "-n", NS, "-l", "app.kubernetes.io/component=api", "--tail=60", "--prefix"],
