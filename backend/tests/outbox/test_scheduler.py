@@ -9,12 +9,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from framework_core.outbox import Event, event_type, handler, schedule
+from framework_core.outbox.models import OutboxEvent
+from framework_core.outbox.scheduler import Scheduler
 from sqlalchemy import Engine, text
 from sqlmodel import Session, select
 
-from app.outbox import Event, event_type, handler, schedule
-from app.outbox.models import OutboxEvent
-from app.outbox.scheduler import Scheduler
 from tests.outbox.support import RunningWorker, count, dead_letters, wait_until
 
 pytestmark = pytest.mark.commits

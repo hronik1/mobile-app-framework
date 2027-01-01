@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test"
 
-import { runLLMContractTests } from "../../src/llm/contract"
+import { runLLMContractTests } from "@framework/llm/contract"
 import {
   type LlamaRnBinding,
   type LlamaRnCompletionParams,
   type LlamaRnContext,
   LlamaRnLLM,
   mapLlamaError,
-} from "../../src/llm/llama-rn"
+} from "@framework/llm/llama-rn"
+import { LLMError, type LLMErrorCode } from "@framework/llm/types"
 import { createLLM } from "../../src/llm/provider"
-import { LLMError, type LLMErrorCode } from "../../src/llm/types"
 
 const model = { id: "mock", uri: "file:///models/mock.gguf" }
 

@@ -1,5 +1,5 @@
 import { afterAll, describe, test } from "bun:test";
-import { runLLMContractTests } from "../../../mobile/src/llm/contract";
+import { runLLMContractTests } from "../../llm/src/contract";
 import { LlamaCppHostLLM } from "./llama-cpp-host";
 import { resolveModel, SMOKE_MODEL_ID } from "./model-cache";
 

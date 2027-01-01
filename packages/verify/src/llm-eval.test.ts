@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checks as injectionChecks } from "../../../evals/injection/scorer";
 import { normalizeDue, normalizeTitle, checks as todoChecks } from "../../../evals/todo-extract/scorer";
-import { FakeLLM } from "../../../mobile/src/llm/fake";
+import { FakeLLM } from "../../llm/src/fake";
 import { evalOutcome, formatEval, judge, runEval, writeReport } from "./llm-eval";
 
 const ROOT = resolve(import.meta.dir, "../../..");

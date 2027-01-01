@@ -1,8 +1,7 @@
+import { FakeLLM } from "@framework/llm/fake"
+import { LlamaRnLLM } from "@framework/llm/llama-rn"
+import { type LLM, LLMError, type ModelRef } from "@framework/llm/types"
 import { createContext, type ReactNode, use, useEffect, useState } from "react"
-
-import { FakeLLM } from "./fake"
-import { LlamaRnLLM } from "./llama-rn"
-import { type LLM, LLMError, type ModelRef } from "./types"
 
 const FAKE_MODEL: ModelRef = { id: "fake", uri: "fake://model" }
 

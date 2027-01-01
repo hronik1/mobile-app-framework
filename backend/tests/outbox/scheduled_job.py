@@ -1,6 +1,5 @@
+from framework_core.outbox import Event, handler, schedule
 from sqlmodel import Session
-
-from app.outbox import Event, handler, schedule
 
 
 @schedule("* * * * *")

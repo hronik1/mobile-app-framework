@@ -14,7 +14,7 @@ from sqlmodel import Session
 
 from app.core.config import settings
 {% if event %}
-from app.outbox.models import OutboxEvent
+from framework_core.outbox.models import OutboxEvent
 {% endif %}
 {% if nests %}
 from tests.query_count import QueryBudget

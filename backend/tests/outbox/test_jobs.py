@@ -4,11 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import pytest
+from framework_core.outbox import Event, handler, publish
+from framework_core.outbox.models import OutboxEvent, utcnow
 from sqlalchemy import Engine, text
 from sqlmodel import Session
 
-from app.outbox import Event, handler, publish
-from app.outbox.models import OutboxEvent, utcnow
 from tests.outbox.support import RunningWorker, count, status_of, wait_until
 
 pytestmark = pytest.mark.commits

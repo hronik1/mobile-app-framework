@@ -2,10 +2,10 @@ import uuid
 from typing import Any, cast
 
 from fastapi import HTTPException
+from framework_core.outbox import Event, publish
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Session, col, func, select
 
-from app.outbox import Event, publish
 from app.resources.note.events import NOTE_CREATED
 from app.resources.note.models import Note, NoteTag
 from app.resources.note.repo import NoteRepository

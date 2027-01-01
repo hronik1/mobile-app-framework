@@ -1,8 +1,7 @@
 import logging
 
+from framework_core.outbox import Event, event_type, handler
 from sqlmodel import Session
-
-from app.outbox import Event, event_type, handler
 
 logger = logging.getLogger(__name__)
 

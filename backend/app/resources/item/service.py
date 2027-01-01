@@ -1,8 +1,8 @@
 import uuid
 
+from framework_core.outbox import Event, publish
 from sqlmodel import Session
 
-from app.outbox import Event, publish
 from app.resources.item.events import ITEM_CREATED
 from app.resources.item.models import Item
 from app.resources.item.repo import ItemRepository

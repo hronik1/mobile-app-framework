@@ -1,10 +1,10 @@
 import uuid
 
 from fastapi.testclient import TestClient
+from framework_core.outbox.models import OutboxEvent
 from sqlmodel import Session, col, select
 
 from app.core.config import settings
-from app.outbox.models import OutboxEvent
 from tests.query_count import QueryBudget
 
 API = settings.API_V1_STR

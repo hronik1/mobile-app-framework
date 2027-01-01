@@ -1,12 +1,11 @@
 from datetime import timedelta
 
 import pytest
+from framework_core.outbox import Event, event_type, handler
+from framework_core.outbox.models import OutboxEvent, ProcessedEvent, utcnow
+from framework_core.outbox.registry import handlers_for, settings_for
+from framework_core.outbox.retention import delete_done_events
 from sqlmodel import Session, select
-
-from app.outbox import Event, event_type, handler
-from app.outbox.models import OutboxEvent, ProcessedEvent, utcnow
-from app.outbox.registry import handlers_for, settings_for
-from app.outbox.retention import delete_done_events
 
 
 def test_undeclared_event_type_gets_defaults() -> None:

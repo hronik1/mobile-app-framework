@@ -9,7 +9,7 @@ import {
 	type ModelRef,
 	type Token,
 	validateGenerateOptions,
-} from "../../../mobile/src/llm/types";
+} from "../../llm/src/types";
 export type LlamaCppHostOptions = {
 	baseUrl?: string;
 	serverBin?: string;

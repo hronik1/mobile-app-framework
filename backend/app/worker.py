@@ -3,12 +3,13 @@ import signal
 import threading
 from types import FrameType
 
+from framework_core.outbox.metrics import register_outbox_gauges
+from framework_core.outbox.scheduler import Scheduler
+from framework_core.outbox.worker import Worker, WorkerConfig
+
 from app.core.config import settings
 from app.core.db import engine
 from app.observability import configure_logging, instrument_engine, setup
-from app.outbox.metrics import register_outbox_gauges
-from app.outbox.scheduler import Scheduler
-from app.outbox.worker import Worker, WorkerConfig
 from app.workflows import close_temporal_client
 
 HANDLER_MODULES = ("app.resources", "app.resources.item.events")

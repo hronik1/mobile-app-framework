@@ -1,11 +1,11 @@
 from datetime import timedelta
 
 import pytest
+from framework_core.outbox import Event, event_type, publish
+from framework_core.outbox.models import OutboxEvent, utcnow
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
-from app.outbox import Event, event_type, publish
-from app.outbox.models import OutboxEvent, utcnow
 from app.resources.item.models import Item
 from app.resources.user.models import User
 

@@ -4,15 +4,28 @@ on:
   pull_request:
     paths:
       - ops/deploy/**
-      - backend/Dockerfile
+      - backend/**
+      - frontend/**
+      - mobile/**
+      - infra/**
+      - packages/framework-core/**
+      - packages/llm/package.json
+      - packages/react-email/package.json
+      - packages/tokens/package.json
+      - package.json
+      - bun.lock
+      - .tool-versions
+      - uv.lock
+      - pyproject.toml
+      - .dockerignore
+      - compose.yml
+      - compose.override.yml
+      - ops/verify/compose.yml
       - packages/verify/**
       - packages/deploy/**
       - deploy
       - framework.yml
       - verify
-      - mobile/scripts/maestro-flows.ts
-      - mobile/src/client/**
-      - mobile/src/llm/types.ts
       - packages/llm/src/types.ts
       - packages/tokens/src/**
       - .github/workflows/verify-deploy.yml

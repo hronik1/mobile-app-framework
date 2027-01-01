@@ -14,6 +14,14 @@
     "test": "bun test src",
     "typecheck": "tsc --noEmit -p ."
   },
+  "peerDependencies": {
+    "llama.rn": "*"
+  },
+  "peerDependenciesMeta": {
+    "llama.rn": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/bun": "1.3.12",
     "typescript": "6.0.3"

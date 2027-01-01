@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { LLM } from "../../../mobile/src/llm/types";
+import type { LLM } from "../../llm/src/types";
 import { SetupError } from "./errors";
 import type { LayerContext } from "./layers";
 import { findServerBinary, LlamaCppHostLLM, serverBinary } from "./llama-cpp-host";
