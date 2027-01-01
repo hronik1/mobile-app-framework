@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createDriver, runCommand } from "../../../ops/deploy/drivers/actions-argo";
 import { runDriverConformance } from "./conformance";
-import { DeploySetupError, isRecord } from "./contract";
+import { DeployFailureError, DeploySetupError, isRecord } from "./contract";
 
 const repo = resolve(import.meta.dir, "../../..");
 const A = `sha256:${"a".repeat(64)}`;
@@ -296,3 +296,54 @@ test("root deploy command loads actions-argo and plans with real Helm", () => {
 	expect(body.env).toBe("preprod");
 	expect(body.result.summary).toMatch(/preprod: rendered [1-9][0-9]* resources/);
 }, 30_000);
+
+test("promotion fails when git identity is missing", async () => {
+	git("config", "--unset", "user.name");
+	git("config", "--unset", "user.email");
+	git("config", "user.useConfigOnly", "true");
+	const commands: string[][] = [];
+	const d = createDriver(root, {
+		async run(command, options = {}) {
+			commands.push([...command]);
+			if (command[0] === "gh") {
+				if (command[1] === "pr" && command[2] === "list") return { code: 0, stdout: "[]", stderr: "" };
+				throw new Error("unexpected gh command");
+			}
+			return runCommand(root, command, {
+				...options,
+				env: { ...options.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+			});
+		},
+	});
+	const before = run(["git", "--git-dir", origin, "show-ref"]);
+	for (const env of ["preprod", "prod"]) {
+		const promotion = d.promote(env, A);
+		await expect(promotion).rejects.toBeInstanceOf(DeploySetupError);
+		await expect(promotion).rejects.toThrow("missing git identity");
+	}
+	expect(commands.some((command) => command[0] === "git" && (command[1] === "commit-tree" || command[1] === "push"))).toBe(false);
+	expect(run(["git", "--git-dir", origin, "show-ref"])).toBe(before);
+});
+
+test.each([[["delete", "create"]], [["delete"]]])("infra refuses actions %j without applying", async (actions) => {
+	mkdirSync(join(root, "infra/terraform/envs/preprod"), { recursive: true });
+	const commands: string[] = [];
+	const d = createDriver(root, {
+		async run(command, options = {}) {
+			if (command[0] !== "tofu") return runCommand(root, command, options);
+			const action = command[2];
+			if (action === undefined) throw new Error("tofu command has no action");
+			commands.push(action);
+			const stdout =
+				action === "show"
+					? JSON.stringify({ format_version: "1.0", resource_changes: [{ address: "example.database", change: { actions } }] })
+					: "";
+			return { code: 0, stdout, stderr: "" };
+		},
+	});
+	const result = d.infra("preprod");
+	await expect(result).rejects.toBeInstanceOf(DeployFailureError);
+	await expect(result).rejects.toThrow("preprod: refusing to delete or replace infrastructure: example.database");
+	expect(commands).toContain("show");
+	expect(commands).not.toContain("apply");
+});

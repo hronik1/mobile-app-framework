@@ -205,19 +205,16 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 	}
 
 	async function commitTree(tree: string, parent: string, subject: string, body?: string): Promise<string> {
-		const actor = await run(["git", "var", "GIT_COMMITTER_IDENT"]);
-		const env: Record<string, string> =
-			actor.code === 0
-				? {}
-				: {
-						GIT_AUTHOR_NAME: "deploy",
-						GIT_AUTHOR_EMAIL: "deploy@localhost",
-						GIT_COMMITTER_NAME: "deploy",
-						GIT_COMMITTER_EMAIL: "deploy@localhost",
-					};
+		for (const role of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) {
+			if ((await run(["git", "var", role])).code !== 0) {
+				throw new DeploySetupError(
+					`missing git identity (${role}); set user.name and user.email, or GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL and GIT_COMMITTER_NAME/GIT_COMMITTER_EMAIL`,
+				);
+			}
+		}
 		const args = ["commit-tree", tree, "-p", parent, "-m", subject];
 		if (body !== undefined) args.push("-m", body);
-		return oid(args, { env });
+		return oid(args);
 	}
 
 	async function markedRollback(commit: string, env: Env, digest: string): Promise<boolean> {
@@ -287,7 +284,7 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 					"## Summary",
 					`Updates ${valuesPath("prod")} image.digest to ${digest}.`,
 					"## Verification",
-					"./deploy validated the pinned image digest.",
+					"./deploy verified the pinned image digest format. The cluster verifies that the image exists when it pulls it.",
 				];
 				const body = sections.join("\n\n");
 				url = (await check(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", body])).trim();
