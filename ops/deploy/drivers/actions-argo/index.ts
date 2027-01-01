@@ -204,7 +204,7 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 		});
 	}
 
-	async function commitTree(tree: string, parent: string, subject: string): Promise<string> {
+	async function commitTree(tree: string, parent: string, subject: string, body?: string): Promise<string> {
 		const actor = await run(["git", "var", "GIT_COMMITTER_IDENT"]);
 		const env: Record<string, string> =
 			actor.code === 0
@@ -215,7 +215,26 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 						GIT_COMMITTER_NAME: "deploy",
 						GIT_COMMITTER_EMAIL: "deploy@localhost",
 					};
-		return oid(["commit-tree", tree, "-p", parent, "-m", subject], { env });
+		const args = ["commit-tree", tree, "-p", parent, "-m", subject];
+		if (body !== undefined) args.push("-m", body);
+		return oid(args, { env });
+	}
+
+	async function markedRollback(commit: string, env: Env, digest: string): Promise<boolean> {
+		const message = await git(["show", "-s", "--format=%B", commit]);
+		if (!message.split("\n").some((line) => line.trim() === `Deploy-Rollback: ${env}`)) return false;
+		return (await digestAt(commit, env)) === digest;
+	}
+
+	async function landedAsRollback(commit: string, env: Env, digest: string): Promise<boolean> {
+		if (await markedRollback(commit, env, digest)) return true;
+		const ids = (await git(["rev-list", "--parents", "-n", "1", commit])).trim().split(" ");
+		const firstParent = ids[1];
+		if (ids.length < 3 || firstParent === undefined) return false;
+		for (const introduced of lines(await git(["rev-list", `${firstParent}..${commit}`]))) {
+			if (introduced !== commit && (await markedRollback(introduced, env, digest))) return true;
+		}
+		return false;
 	}
 
 	async function publishPreprod(s: State, commit: string): Promise<void> {
@@ -259,7 +278,7 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 				if (existing === undefined) {
 					const local = (await refs()).get(`refs/heads/${branch}`);
 					if (local !== undefined && !(await matches(local))) continue;
-					const commit = local ?? (await commitTree(tree, s.main, title));
+					const commit = local ?? (await commitTree(tree, s.main, title, action === "rollback" ? "Deploy-Rollback: prod" : undefined));
 					await git(["push", "origin", `${commit}:refs/heads/${branch}`]);
 				}
 				const sections = [
@@ -507,7 +526,6 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 				const info = await git(["rev-list", "--parents", "-n", "1", cursor]);
 				const parent = info.trim().split(" ")[1];
 				if (parent === undefined) throw missing();
-				const subject = (await git(["show", "-s", "--format=%s", cursor])).trim();
 				const exists = (await git(["ls-tree", "--name-only", parent, "--", valuesPath(env)])).trim() !== "";
 				const previous = exists ? await digestAt(parent, env) : null;
 				if (previous === s.digest) {
@@ -515,13 +533,13 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 					continue;
 				}
 				if (previous === null) throw missing();
-				if (subject.startsWith(`deploy: rollback ${env} `)) {
+				if (await landedAsRollback(cursor, env, s.digest)) {
 					await waitForLive(s);
 					return { summary: `${env}: already rolled back to ${s.digest}` };
 				}
 				if (env === "prod") return proposeProd(s, previous, "rollback");
 				const tree = await changedTree(s.target, env, previous, false);
-				const commit = await commitTree(tree, s.target, `deploy: rollback ${env} ${previous}`);
+				const commit = await commitTree(tree, s.target, `deploy: rollback ${env} ${previous}`, `Deploy-Rollback: ${env}`);
 				await publishPreprod(s, commit);
 				await waitForLive({ ...s, target: commit, digest: previous });
 				return { summary: `${env}: rolled back to ${previous}` };

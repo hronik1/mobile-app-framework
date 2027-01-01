@@ -154,9 +154,23 @@ test("preprod promotion and rollback change only the deployment branch", async (
 	expect(git("status", "--porcelain")).toBe("");
 }, 60_000);
 
-function mergeProduction(branch: string) {
+type Land = "ff" | "squash" | "rebase" | "no-ff";
+
+function mergeProduction(branch: string, land: Land = "ff") {
 	git("fetch", "-q", "origin", branch);
-	git("merge", "-q", "--ff-only", "FETCH_HEAD");
+	if (land === "squash") {
+		git("merge", "-q", "--squash", "FETCH_HEAD");
+		git("commit", "-qm", git("log", "-1", "--format=%B", "FETCH_HEAD"));
+	} else if (land === "rebase") {
+		git("checkout", "-q", "-B", "land", "FETCH_HEAD");
+		git("rebase", "-q", "main");
+		git("checkout", "-q", "main");
+		git("merge", "-q", "--ff-only", "land");
+	} else if (land === "no-ff") {
+		git("merge", "-q", "--no-ff", "--no-edit", "-m", "Merge pull request", "FETCH_HEAD");
+	} else {
+		git("merge", "-q", "--ff-only", "FETCH_HEAD");
+	}
 	git("push", "-q", "origin", "main");
 }
 
@@ -186,9 +200,34 @@ test("production promotion and rollback open pull requests without changing main
 	expect(remote("main")).toBe(beforeRollback);
 
 	mergeProduction(rollback);
+	prs.clear();
 	await d.rollback("prod");
+	expect(prs.size).toBe(0);
 	expect(remoteDigest("main", "prod")).toBe(A);
 }, 60_000);
+
+test.each(["squash", "rebase", "no-ff"] as const)(
+	"repeated prod rollback stays put after a %s landing",
+	async (land) => {
+		const d = driver(false);
+		await d.promote("prod", A);
+		mergeProduction("deploy/prod-" + A.slice(7, 19), land);
+		await d.promote("prod", B);
+		mergeProduction("deploy/prod-" + B.slice(7, 19), land);
+		await d.rollback("prod");
+		const rollback = "deploy/prod-rollback-" + A.slice(7, 19);
+		expect(remoteDigest(rollback, "prod")).toBe(A);
+		mergeProduction(rollback, land);
+		if (land === "no-ff") expect(git("rev-list", "--parents", "-n", "1", "main").split(" ")).toHaveLength(3);
+		prs.clear();
+		const before = remote("main");
+		await d.rollback("prod");
+		expect(prs.size).toBe(0);
+		expect(remote("main")).toBe(before);
+		expect(remoteDigest("main", "prod")).toBe(A);
+	},
+	60_000,
+);
 
 test("plan renders Helm and status verifies live health", async () => {
 	const d = driver(true, true);
