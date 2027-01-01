@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createDriver, runCommand } from "../../../ops/deploy/drivers/actions-argo";
 import { runDriverConformance } from "./conformance";
 import { DeployFailureError, DeploySetupError, isRecord } from "./contract";
@@ -311,13 +311,16 @@ test("Kargo manifests target the same branches and values as the driver", () => 
 });
 
 test("root deploy command loads actions-argo and plans with real Helm", () => {
-	const result = Bun.spawnSync([join(repo, "deploy"), "plan", "preprod", "--json", "--root", root], { cwd: tmpdir() });
+	const result = Bun.spawnSync([join(repo, "deploy"), "plan", "preprod", "--json", "--root", root, "--pinned-tools"], {
+		cwd: tmpdir(),
+		env: { ...process.env, PATH: dirname(process.execPath) + ":/usr/bin:/bin" },
+	});
 	expect(result.stderr.toString()).toBe("");
-	expect(result.exitCode).toBe(0);
+	expect(result.exitCode, result.stdout.toString()).toBe(0);
 	const body = JSON.parse(result.stdout.toString());
 	expect(body.env).toBe("preprod");
 	expect(body.result.summary).toMatch(/preprod: rendered [1-9][0-9]* resources/);
-}, 30_000);
+}, 60_000);
 
 test("promotion fails when git identity is missing", async () => {
 	git("config", "--unset", "user.name");
