@@ -3,6 +3,10 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/deploy.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'aws-actions/configure-aws-credentials@v6.3.3'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/image-build.yml':
         - 'actions/checkout@v7.0.1'
         - 'docker/build-push-action@v7.4.0'
@@ -65,6 +69,11 @@ dependencies:
         commit: 'sha1-07a047e608db84b3d8c06cd9a7c7dcc9c355c18e'
         owner_id: 115962839
         repo_id: 846733598
+    'aws-actions/configure-aws-credentials@v6.3.3':
+        ref: 'v6.3.3'
+        commit: 'sha1-789683517d297d8e6dae7a179e3ab5483a61a739'
+        owner_id: 57468012
+        repo_id: 220391287
     'docker/build-push-action@v7.4.0':
         ref: 'v7.4.0'
         commit: 'sha1-c3c9e263c25d99ce0380d002d59b67737d91b0dc'

@@ -1,5 +1,7 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ensureTools } from "../../verify/src/tools";
 import {
 	type DeployCommandResult,
 	type DeployDriver,
@@ -13,12 +15,13 @@ import {
 } from "./contract";
 import { loadDeployDriver } from "./loader";
 
-const USAGE = `usage: ./deploy <plan|infra|rollback|status> <env> [--json] [--root <dir>]
-       ./deploy promote <env> <digest> [--json] [--root <dir>]
+const USAGE = `usage: ./deploy <plan|infra|rollback|status> <env> [--json] [--root <dir>] [--pinned-tools]
+       ./deploy promote <env> <digest> [--json] [--root <dir>] [--pinned-tools]
        ./deploy --help
 
 digest: sha256:<64 lowercase hex> or <image>@sha256:<64 lowercase hex>
---root: repository directory (default: the repository containing ./deploy)`;
+--root: repository directory (default: the repository containing ./deploy)
+--pinned-tools: download and use the checksum-verified tools in packages/verify/deploy-pins.json`;
 
 type DeployCliDeps = {
 	repoRoot: string;
@@ -40,7 +43,7 @@ export async function runDeployCli(argv: readonly string[], deps: DeployCliDeps)
 				allowPositionals: true,
 				strict: true,
 				tokens: true,
-				options: { json: { type: "boolean" }, root: { type: "string" } },
+				options: { json: { type: "boolean" }, root: { type: "string" }, "pinned-tools": { type: "boolean" } },
 			});
 		let parsed: ReturnType<typeof parse>;
 		try {
@@ -63,6 +66,24 @@ export async function runDeployCli(argv: readonly string[], deps: DeployCliDeps)
 		if (parsed.values.root !== undefined) {
 			if (parsed.values.root === "" || parsed.values.root.startsWith("--")) throw new DeploySetupError("--root requires a directory");
 			repoRoot = resolve(parsed.values.root);
+		}
+		if (parsed.values["pinned-tools"]) {
+			const source = resolve(import.meta.dir, "../../..");
+			const names =
+				command === "infra"
+					? ["tofu"]
+					: command === "plan"
+						? existsSync(resolve(repoRoot, "infra/terraform/envs", env))
+							? ["helm", "tofu"]
+							: ["helm"]
+						: ["kubectl"];
+			try {
+				const tools = await ensureTools(source, resolve(source, "verify-out/deploy-tools.log"), names);
+				const path = process.env.PATH;
+				process.env.PATH = path === undefined ? tools : tools + delimiter + path;
+			} catch (error) {
+				throw new DeploySetupError(`cannot install pinned deploy tools: ${error instanceof Error ? error.message : String(error)}`);
+			}
 		}
 		const driver = await (deps.loadDriver === undefined ? loadDeployDriver : deps.loadDriver)(repoRoot);
 		let result: DeployCommandResult | DeployStatus;

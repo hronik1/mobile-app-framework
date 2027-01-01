@@ -6,6 +6,7 @@ on:
       - infra/**
       - ops/deploy/**
       - packages/verify/**
+      - packages/deploy/**
       - package.json
       - frontend/package.json
       - packages/deploy/package.json
