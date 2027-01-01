@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	type DeployDriver,
 	DeployFailureError,
@@ -76,6 +76,19 @@ function setDigest(text: string, digest: string, source: string): string {
 		throw new DeploySetupError(`${source}: expected one image.digest entry that can be updated`);
 	}
 	return result;
+}
+
+const ENVS = "infra/terraform/envs";
+const NO_CLOUD_CREDENTIALS =
+	/No valid credential sources found|failed to refresh cached credentials|InvalidClientTokenId|ExpiredToken|Missing Region/;
+const revisionPath = (env: Env) => `${ENVS}/${env}/revision`;
+
+function parseRevision(text: string, source: string): string {
+	const value = text.endsWith("\n") ? text.slice(0, -1) : text;
+	if (!/^[0-9a-f]{40}$/.test(value)) {
+		throw new DeploySetupError(`${source}: expected a 40-character lowercase hex commit SHA, got ${JSON.stringify(text)}`);
+	}
+	return value;
 }
 
 async function temporary<T>(action: (dir: string) => Promise<T>): Promise<T> {
@@ -441,6 +454,98 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 		return problems;
 	}
 
+	async function revisionOnMain(s: State, env: Env): Promise<string | undefined> {
+		const path = revisionPath(env);
+		if ((await git(["ls-tree", "--name-only", s.main, "--", path])).trim() === "") return undefined;
+		return parseRevision(await git(["show", `${s.main}:${path}`]), `${s.main.slice(0, 12)}:${path}`);
+	}
+
+	async function revisionTree(commit: string, revision: string): Promise<string> {
+		const path = revisionPath("prod");
+		const blob = await oid(["hash-object", "-w", "--stdin"], { input: `${revision}\n` });
+		return temporary(async (dir) => {
+			const opts = { env: { GIT_INDEX_FILE: join(dir, "index") } };
+			await git(["read-tree", commit], opts);
+			await git(["update-index", "--cacheinfo", `100644,${blob},${path}`], opts);
+			return oid(["write-tree"], opts);
+		});
+	}
+
+	async function proposeProdInfra(s: State, current: string, revision: string): Promise<{ summary: string }> {
+		if (!s.remote) throw new DeploySetupError("prod requires git remote origin to open a pull request");
+		const baseName = `deploy/prod-infra-${revision.slice(0, 12)}`;
+		const title = `deploy: promote prod infrastructure to ${revision.slice(0, 12)}`;
+		const tree = await revisionTree(s.main, revision);
+		const candidates = [baseName, `${baseName}-${s.main.slice(0, 8)}`];
+		const matches = async (commit: string) =>
+			(await oid(["rev-parse", `${commit}^{tree}`])) === tree && (await oid(["rev-parse", `${commit}^`])) === s.main;
+		for (const branch of candidates) {
+			const existing = (await refs()).get(`refs/remotes/origin/${branch}`);
+			if (existing !== undefined && !(await matches(existing))) continue;
+			const prs = parsed(
+				await check(["gh", "pr", "list", "--base", "main", "--head", branch, "--state", "open", "--json", "url"]),
+				"gh pr list",
+			);
+			if (!Array.isArray(prs) || prs.length > 1)
+				throw new DeployFailureError(`gh pr list: expected at most one open pull request for ${branch}`);
+			let url: string;
+			if (prs.length === 1) {
+				const found = record(prs[0], "gh pr list").url;
+				if (typeof found !== "string" || found === "") throw new DeployFailureError(`gh pr list: pull request for ${branch} has no url`);
+				if (existing === undefined) throw new DeployFailureError(`open pull request ${found} has no remote branch ${branch}`);
+				url = found;
+			} else {
+				if (existing === undefined) {
+					const local = (await refs()).get(`refs/heads/${branch}`);
+					if (local !== undefined && !(await matches(local))) continue;
+					const commit = local ?? (await commitTree(tree, s.main, title));
+					await git(["push", "origin", `${commit}:refs/heads/${branch}`]);
+				}
+				const body = [
+					"## Why",
+					`prod pins infrastructure revision ${current}, but preprod pins ${revision}. Infrastructure must land in prod before the app promotion.`,
+					"## Summary",
+					`Updates only ${revisionPath("prod")} to ${revision}.`,
+					"## Verification",
+					"./deploy infra prod applies the pinned revision after this pull request merges.",
+				].join("\n\n");
+				url = (await check(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", body])).trim();
+				if (url === "") throw new DeployFailureError(`gh pr create returned no pull request URL for ${branch}`);
+			}
+			return {
+				summary: `prod: infrastructure revision ${current} lags preprod revision ${revision}; merge the infra-only pull request before the app promotion: ${url}`,
+			};
+		}
+		throw new DeployFailureError(`prod: existing branches for infrastructure revision ${revision} contain different changes: ${candidates.join(", ")}`);
+	}
+
+	async function pinnedInfra<T>(env: Env, scratch: string, action: (dir: string) => Promise<T>): Promise<T> {
+		const source = infraDir(env);
+		if (source === undefined) throw new DeploySetupError(`missing infrastructure directory ${join(repoRoot, ENVS, env)}`);
+		const file = join(source, "revision");
+		if (!existsSync(file)) throw new DeploySetupError(`missing ${revisionPath(env)}`);
+		const revision = parseRevision(readFileSync(file, "utf8"), revisionPath(env));
+		let kind = await run(["git", "cat-file", "-t", revision]);
+		if (kind.code !== 0 && (await git(["rev-parse", "--is-shallow-repository"])).trim() === "true") {
+			const remotes = lines(await git(["remote"]));
+			if (remotes.includes("origin")) {
+				await git(["fetch", "--unshallow", "--no-tags", "--no-write-fetch-head", "origin"]);
+				kind = await run(["git", "cat-file", "-t", revision]);
+			}
+		}
+		if (kind.code !== 0 || kind.stdout.trim() !== "commit") {
+			throw new DeploySetupError(`${revisionPath(env)}: revision ${revision} is not a commit in this repository`);
+		}
+		const root = join(scratch, "pinned");
+		const archive = join(scratch, "pinned.tar");
+		mkdirSync(root);
+		await git(["archive", "--format=tar", `--output=${archive}`, revision, "infra/terraform/modules", "infra/terraform/contract"]);
+		await check(["tar", "-xf", archive, "-C", root]);
+		const target = join(root, ENVS, env);
+		cpSync(source, target, { recursive: true, filter: (f) => basename(f) !== ".terraform" && !basename(f).includes(".tfstate") });
+		return action(target);
+	}
+
 	return {
 		async plan(value) {
 			const env = environment(value);
@@ -466,12 +571,25 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 					else if (diff.code === 1 && diff.stdout !== "") result += `\n${diff.stdout.trimEnd()}`;
 					else throw new DeployFailureError(`git diff failed with exit code ${diff.code}: ${diff.stderr.trim()}`);
 				}
-				const infra = infraDir(env);
-				if (infra !== undefined) {
+				if (infraDir(env) !== undefined) {
 					const opts = { env: { TF_DATA_DIR: join(dir, "tofu") } };
-					await check(["tofu", `-chdir=${infra}`, "init", "-input=false", "-lockfile=readonly"], opts);
-					const planned = await check(["tofu", `-chdir=${infra}`, "plan", "-input=false", "-lock=false", "-no-color"], opts);
-					result += `\n${planned.trimEnd()}`;
+					await pinnedInfra(env, dir, async (infra) => {
+						const tofu = (args: string[]) => run(["tofu", `-chdir=${infra}`, ...args], opts);
+						const init = await tofu(["init", "-input=false", "-lockfile=readonly"]);
+						const planned = init.code === 0 ? await tofu(["plan", "-input=false", "-lock=false", "-no-color"]) : init;
+						if (planned.code === 0) {
+							result += `\n${planned.stdout.trimEnd()}`;
+							return;
+						}
+						const detail = (planned.stderr.trim() !== "" ? planned.stderr : planned.stdout).trim();
+						if (!NO_CLOUD_CREDENTIALS.test(detail)) {
+							const action = init.code === 0 ? "plan" : "init";
+							throw new DeployFailureError(
+								`tofu ${action} failed with exit code ${planned.code}${detail === "" ? "" : `: ${detail}`}`,
+							);
+						}
+						result += "; terraform plan skipped because no cloud credentials are available";
+					});
 				}
 				return { summary: result };
 			});
@@ -479,9 +597,7 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 
 		async infra(value) {
 			const env = environment(value);
-			const path = infraDir(env);
-			if (path === undefined) throw new DeploySetupError(`missing infrastructure directory ${join(repoRoot, "infra/terraform/envs", env)}`);
-			return temporary(async (dir) => {
+			return temporary(async (dir) => pinnedInfra(env, dir, async (path) => {
 				const plan = join(dir, "infra.tfplan");
 				const tofu = (...args: string[]) => check(["tofu", `-chdir=${path}`, ...args]);
 				await tofu("init", "-input=false", "-lockfile=readonly");
@@ -490,8 +606,9 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 				if (destroys.length > 0)
 					throw new DeployFailureError(`${env}: refusing to delete or replace infrastructure: ${destroys.join(", ")}`);
 				await tofu("apply", "-input=false", "-no-color", plan);
-				return { summary: `${env}: infrastructure applied from infra/terraform/envs/${env}` };
-			});
+				const revision = parseRevision(readFileSync(join(path, "revision"), "utf8"), revisionPath(env));
+				return { summary: `${env}: infrastructure applied from infra/terraform/envs/${env} at revision ${revision}` };
+			}));
 		},
 
 		async promote(value, input) {
@@ -501,6 +618,15 @@ export function createDriver(repoRoot: string, options: DriverOptions = {}): Dep
 			liveConfig(env);
 			const s = await state(env);
 			if (env === "prod") {
+				const preprodRevision = await revisionOnMain(s, "preprod");
+				const prodRevision = await revisionOnMain(s, "prod");
+				if ((preprodRevision === undefined) !== (prodRevision === undefined)) {
+					const missing = preprodRevision === undefined ? "preprod" : "prod";
+					throw new DeploySetupError(`missing ${revisionPath(missing)} on main; preprod and prod must both pin a revision`);
+				}
+				if (preprodRevision !== undefined && prodRevision !== undefined && preprodRevision !== prodRevision) {
+					return proposeProdInfra(s, prodRevision, preprodRevision);
+				}
 				if (s.digest !== digest) return proposeProd(s, digest, "promote");
 				await waitForLive(s);
 				return { summary: `prod: already at ${digest}` };

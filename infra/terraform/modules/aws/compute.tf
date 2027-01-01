@@ -66,6 +66,7 @@ resource "aws_instance" "server" {
   }
   volume_tags = local.tags
   tags        = merge(local.tags, { Name = "${var.cluster_name}-server", role = "server" })
+  lifecycle { create_before_destroy = true }
 }
 resource "aws_instance" "agent" {
   count                       = local.agent_count
@@ -93,6 +94,7 @@ resource "aws_instance" "agent" {
   }
   volume_tags = local.tags
   tags        = merge(local.tags, { Name = "${var.cluster_name}-agent-${count.index + 1}", role = "agent" })
+  lifecycle { create_before_destroy = true }
 }
 resource "aws_eip" "server" {
   domain   = "vpc"

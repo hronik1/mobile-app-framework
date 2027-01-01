@@ -10,3 +10,7 @@ backend/app/frontend/
 verify-out/
 __pycache__/
 *.pyc
+
+.terraform/
+*.tfstate
+*.tfstate.*

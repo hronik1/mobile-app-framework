@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import {
 	type Access,
 	checkPlanJson,
@@ -65,6 +65,14 @@ export async function cloud(ctx: LayerContext): Promise<Outcome> {
 	if (modules.length > 0) {
 		const tools = await ensureTools(ctx.root, ctx.log, ["tofu", "tflint", "trivy"]);
 		checks.push(...modules.flatMap((module) => moduleChecks(ctx, tools, module)));
+		const envs = ctx.root + "/infra/terraform/envs";
+		if (existsSync(envs)) {
+			const dirs = readdirSync(envs, { withFileTypes: true })
+				.filter((entry) => entry.isDirectory())
+				.map((entry) => "infra/terraform/envs/" + entry.name)
+				.sort();
+			checks.push(...dirs.flatMap((dir) => moduleChecks(ctx, tools, dir)));
+		}
 	} else if (existsSync(`${ctx.root}/infra/terraform/modules`)) {
 		checks.push({ name: "modules present", problems: () => ["infra/terraform/modules has no module directories"] });
 	}

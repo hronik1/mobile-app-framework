@@ -1,0 +1,10 @@
+region          = "us-east-1"
+size            = "small"
+arch            = "arm64"
+ssh_public_keys = []
+dns_zone        = "sandbox.example.com"
+dns_name        = "sandbox.example.com"
+cluster_name    = "maf"
+environment     = "sandbox"
+node_count      = 1
+ttl_hours       = 24
