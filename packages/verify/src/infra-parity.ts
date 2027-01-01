@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 
 const ENVS_DIR = "infra/terraform/envs";
 
-export class HclParseError extends Error {}
+class HclParseError extends Error {}
 
 type Token = {
 	kind: "word" | "string" | "punct" | "newline";
@@ -53,8 +53,8 @@ function readHeredoc(source: string, start: number, line: number): { text: strin
 		if (source.slice(i, end).trim() === marker) {
 			return {
 				text: source.slice(start, end).replace(/\s+/g, " "),
-				end: nl === -1 ? end : end + 1,
-				lines: lines + (nl === -1 ? 0 : 1),
+				end,
+				lines,
 			};
 		}
 		if (nl === -1) break;
@@ -289,12 +289,13 @@ const BACKEND_TAILS = new Set([
 
 function isBackendFile(file: string): boolean {
 	const base = file.split("/").at(-1);
-	if (base === undefined) return false;
-	return base === "backend.tf" || base === "backend.tf.json" || base === "backend.hcl" || base.endsWith(".s3.tfbackend");
+	return base === "backend.tf" || base === "backend.tf.json";
 }
 
 export function allowlisted(file: string, key: string): boolean {
 	if (file === "revision") return true;
+	const base = file.split("/").at(-1);
+	if (base === "backend.hcl" || base?.endsWith(".s3.tfbackend")) return BACKEND_TAILS.has(key);
 	const leaf = key.split(".").at(-1);
 	const keyParts = key.split(".");
 	const input = keyParts.length === 1 || (keyParts.length === 3 && keyParts[0] === "module");

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allowlisted, HclParseError, parityProblems, parseConfig } from "./infra-parity";
+import { allowlisted, parityProblems, parseConfig } from "./infra-parity";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -137,7 +137,45 @@ describe("parityProblems", () => {
 	});
 });
 
+describe("heredoc and partial backend parity", () => {
+	test("compares attributes immediately following a heredoc", () => {
+		const config = (nodes: number, region: string) => ({
+			"main.tf": `module "aws" {\nuser_data = <<-EOT\nhello\nEOT\nnode_count = ${nodes}\nregion = "${region}"\n}\n`,
+		});
+		const left = config(1, "us-east-1");
+		expect(parityProblems(repo(left, config(1, "us-east-1")))).toEqual([]);
+		expect(parityProblems(repo(left, config(3, "us-east-1")))).toEqual([]);
+		expect(parityProblems(repo(left, config(1, "eu-west-1")))).toEqual([
+			'main.tf:6: module.aws.region differs (preprod "us-east-1", prod "eu-west-1")',
+		]);
+	});
+
+	for (const file of ["backend.hcl", "state.s3.tfbackend"]) {
+		test(`allows only backend identity differences in ${file}`, () => {
+			const keys = ["bucket", "key", "region", "profile", "allowed_account_ids"];
+			const config = (env: string, rejected: string, value: string) => ({
+				[file]: [...keys.map((key) => `${key} = "${env}"`), `${rejected} = ${value}`, ""].join("\n"),
+			});
+			for (const rejected of ["encrypt", "node_count"]) {
+				const left = config("preprod", rejected, "false");
+				expect(parityProblems(repo(left, config("prod", rejected, "false")))).toEqual([]);
+				expect(parityProblems(repo(left, config("prod", rejected, "true")))).toEqual([
+					`${file}:6: ${rejected} differs (preprod false, prod true)`,
+				]);
+			}
+		});
+	}
+});
+
 describe("parseConfig", () => {
+	test("ends a heredoc attribute at the closing marker", () => {
+		for (const newline of ["\n", "\r\n"]) {
+			const source = ["locals {", "doc = <<-EOT", "hello", "EOT", "next = true", "}", ""].join(newline);
+			expect(parseConfig("main.tf", source).slice(1)).toEqual([{ key: "locals.next", value: "true", line: 5 }]);
+		}
+		expect(parseConfig("main.tf", "doc = <<EOT\nhello\nEOT").map((entry) => entry.key)).toEqual(["doc"]);
+	});
+
 	test("reads heredocs, nested blocks, and interpolations", () => {
 		const entries = parseConfig(
 			"main.tf",
@@ -157,6 +195,9 @@ describe("parseConfig", () => {
 
 describe("allowlisted", () => {
 	test("allows only inputs, backend identity, and revision", () => {
+		expect(allowlisted("backend.tf", "bucket")).toBe(false);
+		expect(allowlisted("main.tf", "bucket")).toBe(false);
+		expect(allowlisted("backend.hcl", "assume_role.role_arn")).toBe(true);
 		expect(allowlisted("terraform.tfvars", "node_count")).toBe(true);
 		expect(allowlisted("main.tf", "module.aws.size")).toBe(true);
 		expect(allowlisted("main.tf", "resource.aws_eip.server.domain")).toBe(false);
