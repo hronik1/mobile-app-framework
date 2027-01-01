@@ -3,6 +3,7 @@ import ast
 import json
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -559,16 +560,21 @@ def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
                 }
             runs_deploy = any(DEPLOY_RUN.search(r) for r in runs)
             docker_sources_seen = deps if runs_deploy else set()
-            for dockerfile, context in workflow_dockerfiles(
-                root, steps, docker_sources_seen
+            docker_errors: list[str] = []
+            for dockerfile, context in sorted(
+                workflow_dockerfiles(root, steps, docker_sources_seen, docker_errors)
             ):
-                deps |= docker_inputs(root, dockerfile, context, known)
-            deps |= lint_scan_files(root, known, runs_deploy)
+                deps |= docker_inputs(
+                    root, dockerfile, context, known, docker_errors, findings
+                )
+            for detail in docker_errors:
+                findings.append((path, line, "path-filter", detail))
+            deps |= lint_scan_files(root, known, runs_deploy, findings)
             missing = sorted(d for d in deps if not path_matches(d, patterns))
             if missing:
                 detail = f"on.{event}.paths misses {', '.join(missing[:5])}; add patterns that cover them"
                 findings.append((path, line, "path-filter", detail))
-    return findings
+    return list(dict.fromkeys(findings))
 
 
 JS_SUFFIXES = (*TS_SUFFIXES, ".js", ".jsx", ".mjs", ".cjs")
@@ -674,10 +680,22 @@ def docker_ignored(path: str, rules: list[tuple[re.Pattern[str], bool]]) -> bool
     return ignored
 
 
-def docker_sources(text: str) -> list[str]:
-    joined = re.sub(r"\\\n\s*", " ", text)
+def docker_sources(text: str, path: str, errors: list[Finding]) -> list[str]:
     sources: list[str] = []
-    for line in joined.splitlines():
+    logical: list[tuple[int, str]] = []
+    current = ""
+    start = 1
+    for number, raw in enumerate(text.splitlines(), 1):
+        if not current:
+            start = number
+        if raw.endswith("\\"):
+            current += raw[:-1] + " "
+            continue
+        logical.append((start, current + raw))
+        current = ""
+    if current:
+        logical.append((start, current))
+    for number, line in logical:
         stripped = line.strip()
         for mount in re.findall(r"--mount=(\S+)", stripped):
             options = dict(o.split("=", 1) for o in mount.split(",") if "=" in o)
@@ -698,9 +716,29 @@ def docker_sources(text: str) -> list[str]:
         if rest.startswith("["):
             try:
                 items = json.loads(rest)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as error:
+                errors.append(
+                    (
+                        path,
+                        number,
+                        "parse",
+                        f"{path}:{number}: invalid exec-form COPY/ADD: {error}",
+                    )
+                )
                 continue
-            args = [a for a in items if isinstance(a, str)]
+            if not isinstance(items, list) or not all(
+                isinstance(item, str) for item in items
+            ):
+                errors.append(
+                    (
+                        path,
+                        number,
+                        "parse",
+                        f"{path}:{number}: exec-form COPY/ADD must be a list of strings",
+                    )
+                )
+                continue
+            args = items
         else:
             args = rest.split()
         sources += args[:-1]
@@ -708,12 +746,34 @@ def docker_sources(text: str) -> list[str]:
 
 
 def docker_inputs(
-    root: Path, dockerfile: str, context: str, known: set[str]
+    root: Path,
+    dockerfile: str,
+    context: str,
+    known: set[str],
+    errors: list[str],
+    parse_errors: list[Finding],
 ) -> set[str]:
-    context = "" if context in {".", ""} else context.strip("/")
-    docker_file = posixpath.normpath(posixpath.join(context, dockerfile))
-    if docker_file not in known:
+    docker_file = posixpath.normpath(dockerfile)
+    context = posixpath.normpath(context)
+    prefix = "" if context == "." else context + "/"
+    before = len(errors)
+    if (
+        context == ".."
+        or context.startswith(("../", "/"))
+        or "$" in context
+        or not any(f.startswith(prefix) for f in known)
+    ):
+        errors.append(f"cannot resolve docker build context {context!r}")
+    if (
+        "$" in docker_file
+        or docker_file == ".."
+        or docker_file.startswith(("../", "/"))
+        or docker_file not in known
+    ):
+        errors.append(f"cannot resolve docker build Dockerfile {dockerfile!r}")
+    if len(errors) > before:
         return set()
+    context = "" if context == "." else context
     specific = f"{docker_file}.dockerignore"
     ignore = (
         specific
@@ -726,7 +786,9 @@ def docker_inputs(
         inputs.add(ignore)
     prefix = f"{context}/" if context else ""
     context_files = [p[len(prefix) :] for p in known if p.startswith(prefix)]
-    for source in docker_sources((root / docker_file).read_text()):
+    for source in docker_sources(
+        (root / docker_file).read_text(), docker_file, parse_errors
+    ):
         source = posixpath.normpath(source)
         if source in {".", "/", ""}:
             inputs |= {
@@ -741,31 +803,132 @@ def docker_inputs(
     return inputs
 
 
+DOCKER_VALUE_OPTIONS = frozenset(
+    [
+        "-t",
+        "--tag",
+        "--build-arg",
+        "--label",
+        "--target",
+        "--platform",
+        "--progress",
+        "--cache-from",
+        "--cache-to",
+        "-o",
+        "--output",
+        "--secret",
+        "--ssh",
+        "--network",
+        "--iidfile",
+        "--metadata-file",
+        "--builder",
+        "--add-host",
+        "--shm-size",
+        "--ulimit",
+        "--memory",
+        "-m",
+        "--cpuset-cpus",
+        "--cpuset-mems",
+        "--cpu-shares",
+        "-c",
+        "--cpus",
+        "--cpu-period",
+        "--cpu-quota",
+        "--no-cache-filter",
+        "--isolation",
+        "--attest",
+        "--allow",
+        "--annotation",
+        "--cgroup-parent",
+        "--memory-swap",
+        "--build-context",
+        "--security-opt",
+    ]
+)
+
+
+def parse_docker_build(
+    command: str, cwd: str, errors: list[str]
+) -> tuple[str, str] | None:
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError as error:
+        errors.append(f"cannot parse docker build command {command.strip()!r}: {error}")
+        return None
+    dockerfile: str | None = None
+    contexts: list[str] = []
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if word in {"-f", "--file"}:
+            if i + 1 >= len(words):
+                errors.append(f"docker build {word} is missing a Dockerfile")
+                return None
+            i += 1
+            dockerfile = words[i]
+        elif word.startswith("--file="):
+            dockerfile = word.split("=", 1)[1]
+        elif word.startswith("-f") and not word.startswith("--"):
+            dockerfile = word[2:].removeprefix("=")
+        elif word in DOCKER_VALUE_OPTIONS:
+            if i + 1 >= len(words):
+                errors.append(f"docker build {word} is missing a value")
+                return None
+            i += 1
+        elif not word.startswith("-") or word == "-":
+            contexts.append(word)
+        i += 1
+    if len(contexts) != 1 or contexts[0] in {"-", ""}:
+        errors.append(
+            f"cannot resolve docker build context in {command.strip()!r}; expected one local context"
+        )
+        return None
+    context = contexts[0]
+    full_context = posixpath.normpath(posixpath.join(cwd, context))
+    if dockerfile is None:
+        full_file = posixpath.normpath(posixpath.join(full_context, "Dockerfile"))
+    elif not dockerfile:
+        errors.append("docker build is missing a Dockerfile")
+        return None
+    else:
+        full_file = posixpath.normpath(posixpath.join(cwd, dockerfile))
+    return full_file, full_context
+
+
 def workflow_dockerfiles(
-    root: Path, steps: list[dict[str, object]], sources: set[str]
+    root: Path, steps: list[dict[str, object]], sources: set[str], errors: list[str]
 ) -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
     for step in steps:
         uses = step.get("uses")
         if isinstance(uses, str) and uses.startswith("docker/build-push-action"):
-            with_ = step.get("with")
-            if isinstance(with_, dict):
-                context = with_.get("context", ".")
-                file = with_.get("file")
-                if isinstance(context, str):
-                    name = (
-                        file
-                        if isinstance(file, str)
-                        else posixpath.join(context, "Dockerfile")
-                    )
-                    found.add((name, context))
+            with_ = step.get("with", {})
+            if not isinstance(with_, dict):
+                errors.append("docker/build-push-action 'with' must be a mapping")
+                continue
+            context = with_.get("context", ".")
+            if not isinstance(context, str) or not context:
+                errors.append(f"cannot resolve docker build context {context!r}")
+                continue
+            file = with_.get("file", posixpath.join(context, "Dockerfile"))
+            if not isinstance(file, str) or not file:
+                errors.append(f"cannot resolve docker build Dockerfile {file!r}")
+                continue
+            found.add((file, context))
         run = step.get("run")
         if isinstance(run, str) and DOCKER_BUILD.search(run):
-            match = DOCKERFILE_FLAG.search(run)
-            words = run.split()
-            context = words[-1] if words else "."
-            name = next((g for g in match.groups() if g), None) if match else None
-            found.add((name if name is not None else "Dockerfile", context))
+            cwd = step.get("working-directory", ".")
+            if not isinstance(cwd, str):
+                errors.append(f"cannot resolve working-directory {cwd!r}")
+                continue
+            joined = run.replace(chr(92) + chr(10), " ")
+            for command in re.split(r"&&|\|\||[;|\n]", joined):
+                match = DOCKER_BUILD.search(command)
+                if match is None:
+                    continue
+                parsed = parse_docker_build(command[match.end() :], cwd, errors)
+                if parsed is not None:
+                    found.add(parsed)
     texts = [
         (root / source).read_text(errors="replace")
         for source in sources
@@ -786,19 +949,33 @@ def workflow_dockerfiles(
     return found
 
 
-def lint_scan_files(root: Path, known: set[str], runs_deploy: bool) -> set[str]:
+def lint_scan_files(
+    root: Path, known: set[str], runs_deploy: bool, errors: list[Finding]
+) -> set[str]:
     leak = "packages/verify/src/cloud-leak.ts"
     if not runs_deploy or leak not in known:
         return set()
     text = (root / leak).read_text()
     files: set[str] = set()
-    roots = re.search(r"const ROOTS = \[([^\]]*)\]", text)
-    if roots is not None:
-        for value in re.findall(r'"([^"]+)"', roots.group(1)):
+    constants: dict[str, str] = {}
+    for name in ("ROOTS", "COMPOSE_DIRS"):
+        match = re.search(rf"const {name} = \[([^\]]*)\]", text)
+        if match is None:
+            errors.append(
+                (
+                    leak,
+                    1,
+                    "path-filter",
+                    f"{leak}: cannot find const {name} = [...]; cannot determine lint scan roots",
+                )
+            )
+        else:
+            constants[name] = match.group(1)
+    if "ROOTS" in constants:
+        for value in re.findall(r'"([^"]+)"', constants["ROOTS"]):
             files |= {p for p in known if p == value or p.startswith(value + "/")}
-    compose = re.search(r"const COMPOSE_DIRS = \[([^\]]*)\]", text)
-    if compose is not None:
-        for value in re.findall(r'"([^"]*)"', compose.group(1)):
+    if "COMPOSE_DIRS" in constants:
+        for value in re.findall(r'"([^"]*)"', constants["COMPOSE_DIRS"]):
             prefix = "" if value == "" else value + "/"
             files |= {
                 p
@@ -853,7 +1030,7 @@ def shim_targets(root: Path, path: str) -> list[str]:
     return targets
 
 
-def target_package(target: str, shim: str) -> str | None:
+def target_package(target: str, shim: str) -> str:
     kind, _, value = target.partition(":")
     if kind == "path":
         return top_package(value)
@@ -875,10 +1052,9 @@ def compat_shim_findings(
 ) -> list[Finding]:
     findings: list[Finding] = []
     for path in sorted(set(paths) - generated - SHIM_BASELINE):
-        name = PurePosixPath(path).name
-        if path.endswith(".py") and name != "__init__.py":
+        if path.endswith(".py"):
             shim = python_shim((root / path).read_bytes())
-        elif path.endswith((".ts", ".tsx")) and name not in {"index.ts", "index.tsx"}:
+        elif path.endswith((".ts", ".tsx")):
             shim = typescript_shim(path, (root / path).read_bytes())
         else:
             continue
@@ -889,7 +1065,7 @@ def compat_shim_findings(
             {
                 package
                 for t in shim_targets(root, path)
-                if (package := target_package(t, path)) is not None and package != own
+                if (package := target_package(t, path)) != own
             }
         )
         if others:
@@ -909,18 +1085,49 @@ def package_name(spec: str) -> str:
     return "/".join(parts[:2]) if spec.startswith("@") else parts[0]
 
 
+class ConfigError(Exception):
+    def __init__(self, path: str, detail: str) -> None:
+        super().__init__(detail)
+        self.path = path
+        self.detail = detail
+
+    def finding(self) -> Finding:
+        return (self.path, 1, "parse", f"{self.path}: {self.detail}")
+
+
+def parse_jsonc(text: str) -> object:
+    strings = r'"(?:\\.|[^"\\])*"'
+    comments = re.compile(strings + r"|//[^\n]*|/\*[\s\S]*?\*/")
+
+    def strip_comment(match: re.Match[str]) -> str:
+        value = match.group(0)
+        if value.startswith('"'):
+            return value
+        return "".join("\n" if c == "\n" else " " for c in value)
+
+    cleaned = comments.sub(strip_comment, text.removeprefix("\ufeff"))
+    trailing = re.compile(strings + r"|,(?=\s*[}\]])")
+    cleaned = trailing.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else "", cleaned
+    )
+    return json.loads(cleaned)
+
+
 def declared_dependencies(root: Path, manifest: str) -> set[str]:
     try:
         data = json.loads((root / manifest).read_text())
-    except (OSError, json.JSONDecodeError):
-        return set()
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ConfigError(manifest, f"cannot read package manifest: {error}") from error
     if not isinstance(data, dict):
-        return set()
+        raise ConfigError(manifest, "package manifest must be a JSON object")
     names: set[str] = set()
     for field in DEPENDENCY_FIELDS:
-        deps = data.get(field)
-        if isinstance(deps, dict):
-            names |= set(deps)
+        if field not in data:
+            continue
+        deps = data[field]
+        if not isinstance(deps, dict):
+            raise ConfigError(manifest, f"{field} must be a JSON object")
+        names |= set(deps)
     return names
 
 
@@ -931,14 +1138,24 @@ def alias_prefixes(root: Path, directory: PurePosixPath) -> set[str]:
         config = current / "tsconfig.json"
         if (root / config).is_file():
             try:
-                text = (root / config).read_text()
-                data = json.loads(re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL))
-            except json.JSONDecodeError:
-                data = None
-            options = data.get("compilerOptions") if isinstance(data, dict) else None
-            paths = options.get("paths") if isinstance(options, dict) else None
-            if isinstance(paths, dict):
-                prefixes |= {k.removesuffix("*") for k in paths}
+                data = parse_jsonc((root / config).read_text())
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                raise ConfigError(
+                    str(config), f"cannot read TypeScript config: {error}"
+                ) from error
+            if not isinstance(data, dict):
+                raise ConfigError(
+                    str(config), "TypeScript config must be a JSON object"
+                )
+            options = data.get("compilerOptions", {})
+            if not isinstance(options, dict):
+                raise ConfigError(str(config), "compilerOptions must be a JSON object")
+            paths = options.get("paths", {})
+            if not isinstance(paths, dict):
+                raise ConfigError(
+                    str(config), "compilerOptions.paths must be a JSON object"
+                )
+            prefixes |= {k.removesuffix("*") for k in paths}
             break
         if str(current) == ".":
             break
@@ -978,14 +1195,23 @@ def undeclared_dependency_findings(
     root: Path, paths: list[str], generated: set[str]
 ) -> list[Finding]:
     known = set(paths)
-    root_deps = (
-        declared_dependencies(root, "package.json")
-        if "package.json" in known
-        else set()
-    )
     findings: list[Finding] = []
-    manifest_cache: dict[str, set[str]] = {}
-    alias_cache: dict[PurePosixPath, set[str]] = {}
+    config_errors: dict[str, Finding] = {}
+
+    def load(manifest: str) -> set[str] | None:
+        try:
+            return declared_dependencies(root, manifest)
+        except ConfigError as error:
+            config_errors[error.path] = error.finding()
+            return None
+
+    root_deps: set[str] | None = (
+        load("package.json") if "package.json" in known else set()
+    )
+    if root_deps is None:
+        return list(config_errors.values())
+    manifest_cache: dict[str, set[str] | None] = {}
+    alias_cache: dict[PurePosixPath, set[str] | None] = {}
     for path in paths:
         if path in generated or not path.endswith(JS_SUFFIXES):
             continue
@@ -1005,8 +1231,22 @@ def undeclared_dependency_findings(
         if manifest is None:
             continue
         if manifest not in manifest_cache:
-            manifest_cache[manifest] = declared_dependencies(root, manifest)
-        declared = manifest_cache[manifest] | root_deps
+            manifest_cache[manifest] = (
+                root_deps if manifest == "package.json" else load(manifest)
+            )
+        own_deps = manifest_cache[manifest]
+        if own_deps is None:
+            continue
+        declared = own_deps | root_deps
+        if directory not in alias_cache:
+            try:
+                alias_cache[directory] = alias_prefixes(root, directory)
+            except ConfigError as error:
+                config_errors[error.path] = error.finding()
+                alias_cache[directory] = None
+        aliases = alias_cache[directory]
+        if aliases is None:
+            continue
         for line, spec in module_specifiers(path, (root / path).read_bytes()):
             if spec.startswith(("./", "../", "/", "node:", "bun:")) or spec in {
                 ".",
@@ -1016,15 +1256,13 @@ def undeclared_dependency_findings(
             name = package_name(spec)
             if name in NODE_BUILTINS or name == "bun":
                 continue
-            if directory not in alias_cache:
-                alias_cache[directory] = alias_prefixes(root, directory)
             if (
                 any(
                     spec.startswith(prefix)
-                    for prefix in alias_cache[directory]
+                    for prefix in aliases
                     if prefix.endswith("/")
                 )
-                or spec in alias_cache[directory]
+                or spec in aliases
             ):
                 continue
             if name in declared:
@@ -1037,7 +1275,7 @@ def undeclared_dependency_findings(
                     f'"{name}" is imported but not declared in {manifest} or package.json',
                 )
             )
-    return findings
+    return findings + list(config_errors.values())
 
 
 def cloud_leak_ci_findings(root: Path, paths: list[str]) -> list[Finding]:
@@ -1481,12 +1719,28 @@ count = 0 | if ready: |     count += 1
                 "mobile/src/facade.ts": 'export * from "./live";\n',
                 "mobile/src/live.ts": "export const live = 1;\n",
                 "mobile/src/app.ts": 'import { live } from "./facade";\nexport { live };\n',
-                "backend/app/__init__.py": "from framework_core.outbox import Event\n",
-                "mobile/src/llm/index.ts": 'export * from "../../../packages/llm/src/index";\n',
-                "packages/llm/src/index.ts": "export const a = 1;\n",
+                "backend/app/__init__.py": "from app.live import Event\n",
+                "backend/app/live.py": "Event = 1\n",
+                "mobile/src/llm/index.ts": 'export * from "./live";\n',
+                "mobile/src/llm/live.ts": "export const a = 1;\n",
                 "mobile/src/use.ts": 'import { a } from "./llm";\nexport { a };\n',
             },
             0,
+        )
+        self.repo(
+            {
+                "backend/app/outbox/__init__.py": "from framework_core.outbox import Event\n",
+                "backend/app/use.py": "from app.outbox import Event\n",
+                "packages/framework-core/src/framework_core/outbox/__init__.py": "Event = 1\n",
+                "mobile/src/llm/index.ts": 'export * from "../../../packages/llm/src/index";\n',
+                "mobile/src/other/index.tsx": 'export * from "../../../packages/llm/src/index";\n',
+                "packages/llm/src/index.ts": "export const a = 1;\n",
+                "mobile/src/use.ts": 'import { a } from "./llm";\nimport { a as b } from "./other";\nexport { a, b };\n',
+            },
+            1,
+            "backend/app/outbox/__init__.py:1: compat-shim",
+            "mobile/src/llm/index.ts:1: compat-shim",
+            "mobile/src/other/index.tsx:1: compat-shim",
         )
 
     def test_undeclared_dependencies(self) -> None:
@@ -1517,6 +1771,124 @@ count = 0 | if ready: |     count += 1
             1,
             '"left-pad"',
         )
+
+    def test_review_fail_closed_boundaries(self) -> None:
+        flow = ".github/workflows/build.yml"
+
+        def workflow(*runs: str, paths: list[str] | None = None) -> str:
+            return yaml.safe_dump(
+                {
+                    "on": {
+                        "pull_request": {
+                            "paths": paths if paths is not None else ["**"]
+                        }
+                    },
+                    "jobs": {
+                        "build": {
+                            "steps": [
+                                {"run": run}
+                                for run in (*runs, "./verify deploy --json")
+                            ]
+                        }
+                    },
+                }
+            )
+
+        base = {
+            "verify": "#!/usr/bin/env bash\n",
+            "packages/verify/src/cli.ts": "export {};\n",
+            "backend/Dockerfile": 'FROM scratch\nCOPY ["backend/app", "/app"]\n',
+            "backend/app/main.py": "x = 1\n",
+        }
+        command = "docker build -t backend -f backend/Dockerfile . && echo ok"
+        self.repo({**base, flow: workflow(command)}, 0)
+        covered = ["verify", "packages/verify/**", "backend/Dockerfile"]
+        self.repo(
+            {**base, flow: workflow(command, paths=covered)},
+            1,
+            "misses backend/app/main.py",
+        )
+        self.repo(
+            {**base, flow: workflow("docker build -f missing/Dockerfile . && echo ok")},
+            1,
+            "cannot resolve docker build Dockerfile 'missing/Dockerfile'",
+        )
+        self.repo(
+            {
+                **base,
+                flow: workflow(
+                    "docker build -f backend/Dockerfile missing-context\necho ok"
+                ),
+            },
+            1,
+            "cannot resolve docker build context 'missing-context'",
+        )
+        self.repo(
+            {
+                **base,
+                "backend/Dockerfile": 'FROM scratch\n\nCOPY ["backend/app", /app]\n',
+                flow: workflow(command),
+            },
+            1,
+            "backend/Dockerfile:3: parse:",
+            "invalid exec-form COPY/ADD",
+        )
+
+        leak = {
+            **base,
+            ".github/workflows/verify.yml": "on:\n  pull_request:\njobs:\n  verify:\n    steps:\n      - run: ./verify deploy --static --json\n",
+            "packages/verify/src/cloud-leak.ts": 'const ROOTS = ["backend"];\nconst COMPOSE_DIRS = [""];\n',
+            flow: workflow(),
+        }
+        self.repo(leak, 0)
+        for name in ("ROOTS", "COMPOSE_DIRS"):
+            with self.subTest(missing=name):
+                changed = dict(leak)
+                changed["packages/verify/src/cloud-leak.ts"] = leak[
+                    "packages/verify/src/cloud-leak.ts"
+                ].replace(f"const {name} =", "const RENAMED =")
+                self.repo(
+                    changed,
+                    1,
+                    "packages/verify/src/cloud-leak.ts:1: path-filter",
+                    f"cannot find const {name}",
+                )
+
+        package = {
+            "package.json": '{"dependencies": {"react": "19"}}',
+            "frontend/package.json": '{"dependencies": {"react": "19"}}',
+            "frontend/src/a.ts": 'import a from "@/a";\nimport React from "react";\nexport { a, React };\n',
+        }
+        for manifest in ("package.json", "frontend/package.json"):
+            with self.subTest(manifest=manifest):
+                run = run_repo({**package, manifest: "{invalid"})
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertIn(f"{manifest}:1: parse: {manifest}:", run.stdout)
+                self.assertNotIn("undeclared-dependency", run.stdout)
+
+        config = (
+            '{\n  // alias configuration\n  "compilerOptions": {\n'
+            '    /* path mappings */\n    "paths": {\n'
+            '      "@/*": ["./src/*"],\n    },\n'
+            '    "baseUrl": "./http://example.test/*literal*/",\n'
+            "  },\n}\n"
+        )
+        self.repo({**package, "frontend/tsconfig.json": config}, 0)
+        self.assertEqual(
+            parse_jsonc(config),
+            {
+                "compilerOptions": {
+                    "paths": {"@/*": ["./src/*"]},
+                    "baseUrl": "./http://example.test/*literal*/",
+                }
+            },
+        )
+        run = run_repo({**package, "frontend/tsconfig.json": '{"compilerOptions": '})
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn(
+            "frontend/tsconfig.json:1: parse: frontend/tsconfig.json:", run.stdout
+        )
+        self.assertNotIn("undeclared-dependency", run.stdout)
 
 
 if __name__ == "__main__":

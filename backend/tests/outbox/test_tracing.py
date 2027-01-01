@@ -2,6 +2,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from framework_core.outbox import Event, handler, publish
 from framework_core.outbox.delivery import deliver
 from framework_core.outbox.metrics import register_outbox_gauges
 from framework_core.outbox.models import OutboxDeadLetter, OutboxEvent, utcnow
@@ -13,7 +14,6 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.outbox import Event, handler, publish
 from app.resources.item.events import log_item_created
 from tests.outbox.support import LEASE, RunningWorker, status_of, wait_until
 from tests.utils.otel import json_logs, metric_points, span_exporter

@@ -3,12 +3,12 @@ import time
 import uuid
 
 import pytest
+from framework_core.outbox import Event, event_type, handler
 from framework_core.outbox.delivery import deliver
 from framework_core.outbox.store import claim, reap_expired
 from sqlalchemy import Engine, text
 from sqlmodel import Session
 
-from app.outbox import Event, event_type, handler
 from app.resources.item.models import Item
 from tests.outbox.support import (
     LEASE,

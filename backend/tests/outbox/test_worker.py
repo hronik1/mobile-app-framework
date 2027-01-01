@@ -8,12 +8,12 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from framework_core.outbox import Event, event_type, handler
 from framework_core.outbox.models import OutboxEvent
 from framework_core.outbox.retention import delete_done_events
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from app.outbox import Event, event_type, handler
 from app.resources.item.models import Item
 from tests.outbox.support import (
     RunningWorker,

@@ -15,7 +15,7 @@ from sqlalchemy.orm import joinedload
 from sqlmodel import Session, col, func, select
 
 {% if event %}
-from app.outbox import Event, publish
+from framework_core.outbox import Event, publish
 from app.resources.{{ me }}.events import {{ me | upper }}_CREATED
 {% endif %}
 from app.resources.{{ me }}.models import {{ name }}
