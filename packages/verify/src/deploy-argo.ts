@@ -61,6 +61,29 @@ function ciSecrets(root: string): Record<string, string> {
 	return result;
 }
 
+export async function seedRepository(root: string, dir: string): Promise<void> {
+	const bare = join(dir, "git", "repo.git");
+	const work = join(dir, "work");
+	const archive = join(dir, "source.tar");
+	mkdirSync(join(dir, "git"));
+	mkdirSync(work);
+	await must(["git", "init", "-q", "--bare", "-b", "main", bare], root);
+	await must(["git", "archive", "--format=tar", `--output=${archive}`, "HEAD"], root);
+	await must(["tar", "-xf", archive, "-C", work], root);
+	rmSync(archive);
+	await must(["git", "init", "-q", "-b", "main"], work);
+	const git = (...args: string[]) => must(["git", ...args], work);
+	await git("config", "user.name", "verify deploy");
+	await git("config", "user.email", "verify-deploy@example.com");
+	await git("config", "commit.gpgsign", "false");
+	await git("remote", "add", "origin", bare);
+	rmSync(join(work, "packages"), { recursive: true, force: true });
+	symlinkSync(join(root, "packages"), join(work, "packages"));
+	await git("add", "-A", "-f");
+	await git("commit", "-qm", "verify: seed deployment repository");
+	await git("push", "-q", "-u", "origin", "main");
+}
+
 export async function actionsArgoConformance(
 	cluster: Cluster,
 	root: string,
@@ -68,7 +91,6 @@ export async function actionsArgoConformance(
 	digests: { a: string; b: string },
 ): Promise<string[]> {
 	const dir = mkdtempSync(join(tmpdir(), "maf-actions-argo-k3d-"));
-	const bare = join(dir, "git", "repo.git");
 	const work = join(dir, "work");
 	const servers: Background[] = [];
 	let proxy: ReturnType<typeof Bun.serve> | undefined;
@@ -83,15 +105,8 @@ export async function actionsArgoConformance(
 	};
 	process.on("exit", onExit);
 	try {
-		mkdirSync(join(dir, "git"));
-		await must(["git", "init", "-q", "--bare", "-b", "main", bare], root);
-		await must(["git", "push", "-q", bare, "HEAD:refs/heads/main"], root);
-		await must(["git", "clone", "-q", bare, work], root);
-		rmSync(join(work, "packages"), { recursive: true, force: true });
-		symlinkSync(join(root, "packages"), join(work, "packages"));
+		await seedRepository(root, dir);
 		const git = (...args: string[]) => must(["git", ...args], work);
-		await git("config", "user.name", "verify deploy");
-		await git("config", "user.email", "verify-deploy@example.com");
 
 		const preprodPath = "ops/deploy/values/preprod.yaml";
 		let preprod = readFileSync(join(work, preprodPath), "utf8");
