@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { planProblems } from "./cloud";
 import { cloudLeaks } from "./cloud-leak";
 import {
 	budgetProblems,
@@ -17,6 +18,7 @@ import {
 } from "./deploy-checks";
 import { drill } from "./deploy-drill";
 import { SetupError } from "./errors";
+import { parityProblems } from "./infra-parity";
 import type { LayerContext } from "./layers";
 import { run } from "./proc";
 import type { Outcome } from "./result";
@@ -73,6 +75,8 @@ function staticChecks(ctx: LayerContext, helm: string): StaticCheck[] {
 
 	return [
 		{ name: "one deploy driver", problems: () => checkSingleDeployDriver(ctx.root) },
+		{ name: "preprod and prod parity", problems: () => parityProblems(ctx.root) },
+		{ name: "plan has no destroy or replace", problems: () => planProblems(ctx) },
 		{ name: "deploy workflows", problems: () => checkDeployWorkflows(ctx.root) },
 		{ name: "packages/deploy tests", problems: () => runDeployPackageTests(ctx.root, ctx.log) },
 		{ name: "packages/deploy types", problems: () => checkDeployPackageTypes(ctx.root, ctx.log) },

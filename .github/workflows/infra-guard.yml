@@ -1,0 +1,28 @@
+name: infra-guard
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  infra-app-separation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - name: Fail a PR that touches both infra and app code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun packages/verify/src/infra-separation.ts "$BASE_SHA"
