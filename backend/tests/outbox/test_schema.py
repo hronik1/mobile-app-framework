@@ -1,10 +1,9 @@
 import uuid
 
 import pytest
+from framework_core.outbox.models import OutboxDeadLetter, OutboxEvent, ProcessedEvent
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
-
-from app.outbox.models import OutboxDeadLetter, OutboxEvent, ProcessedEvent
 
 
 def test_outbox_row_gets_rfc_defaults(db: Session) -> None:

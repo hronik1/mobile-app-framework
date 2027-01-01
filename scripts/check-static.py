@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import ast
+import json
 import posixpath
 import re
 import subprocess
@@ -460,10 +461,12 @@ def shim_findings(root: Path, paths: list[str], generated: set[str]) -> list[Fin
         if shim:
             candidates.add(path)
     dead = candidates - imported_files(root, paths, candidates) if candidates else set()
+    compat = compat_shim_findings(root, paths, generated)
+    flagged = {f[0] for f in compat}
     return [
         (p, 1, "dead-shim", "re-export-only module that nothing imports; delete it")
-        for p in sorted(dead)
-    ]
+        for p in sorted(dead - flagged)
+    ] + compat
 
 
 def glob_regex(pattern: str) -> re.Pattern[str]:
@@ -541,12 +544,499 @@ def workflow_findings(root: Path, paths: list[str]) -> list[Finding]:
                     )
                 )
                 continue
-            deps = transitive_imports(root, "packages/verify/src/cli.ts", set(paths))
-            deps |= {"verify"} & set(paths)
+            known = set(paths)
+            deps = transitive_imports(root, "packages/verify/src/cli.ts", known)
+            deps |= {"verify"} & known
+            steps = workflow_steps(document)
+            runs = [s["run"] for s in steps if isinstance(s.get("run"), str)]
+            if any(BUN_INSTALL.search(r) for r in runs):
+                deps |= set(BUN_INPUTS) & known
+                deps |= {
+                    p
+                    for p in known
+                    if PurePosixPath(p).name == "package.json"
+                    and p.split("/")[0] in {"frontend", "packages"}
+                }
+            runs_deploy = any(DEPLOY_RUN.search(r) for r in runs)
+            docker_sources_seen = deps if runs_deploy else set()
+            for dockerfile, context in workflow_dockerfiles(
+                root, steps, docker_sources_seen
+            ):
+                deps |= docker_inputs(root, dockerfile, context, known)
+            deps |= lint_scan_files(root, known, runs_deploy)
             missing = sorted(d for d in deps if not path_matches(d, patterns))
             if missing:
                 detail = f"on.{event}.paths misses {', '.join(missing[:5])}; add patterns that cover them"
                 findings.append((path, line, "path-filter", detail))
+    return findings
+
+
+JS_SUFFIXES = (*TS_SUFFIXES, ".js", ".jsx", ".mjs", ".cjs")
+SHIM_BASELINE: frozenset[str] = frozenset()
+BUN_INSTALL = re.compile(r"(^|[\s;&|(])bun\s+(ci|install)\b")
+BUN_INPUTS = ("package.json", "bun.lock", ".tool-versions")
+DOCKER_BUILD = re.compile(r"\bdocker\s+(buildx\s+)?build\b")
+DOCKERFILE_FLAG = re.compile(
+    r"""["'](?:-f|--file)["']\s*,\s*["']([^"']+)["']|(?:^|\s)(?:-f|--file)[=\s]+["']?([^\s"']+)"""
+)
+DEPLOY_RUN = re.compile(r"\./verify\s+deploy\b")
+DEPENDENCY_FIELDS = (
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+)
+NODE_BUILTINS = frozenset(
+    [
+        "assert",
+        "async_hooks",
+        "buffer",
+        "child_process",
+        "cluster",
+        "console",
+        "constants",
+        "crypto",
+        "dgram",
+        "diagnostics_channel",
+        "dns",
+        "domain",
+        "events",
+        "fs",
+        "http",
+        "http2",
+        "https",
+        "inspector",
+        "module",
+        "net",
+        "os",
+        "path",
+        "perf_hooks",
+        "process",
+        "punycode",
+        "querystring",
+        "readline",
+        "repl",
+        "stream",
+        "string_decoder",
+        "sys",
+        "timers",
+        "tls",
+        "trace_events",
+        "tty",
+        "url",
+        "util",
+        "v8",
+        "vm",
+        "wasi",
+        "worker_threads",
+        "zlib",
+    ]
+)
+COMPOSE_FILE = re.compile(r"(docker-)?compose[^/]*\.ya?ml\Z")
+
+
+def workflow_steps(document: dict[str, object]) -> list[dict[str, object]]:
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict):
+        return []
+    steps: list[dict[str, object]] = []
+    for job in jobs.values():
+        if isinstance(job, dict) and isinstance(job.get("steps"), list):
+            steps += [s for s in job["steps"] if isinstance(s, dict)]
+    return steps
+
+
+def dockerignore_rules(text: str) -> list[tuple[re.Pattern[str], bool]]:
+    rules: list[tuple[re.Pattern[str], bool]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        negated = line.startswith("!")
+        if negated:
+            line = line[1:].strip()
+        line = line.strip("/")
+        if not line or line == ".":
+            continue
+        if "/" not in line:
+            line = f"**/{line}"
+        rules.append((glob_regex(line), negated))
+    return rules
+
+
+def docker_ignored(path: str, rules: list[tuple[re.Pattern[str], bool]]) -> bool:
+    parts = path.split("/")
+    prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    ignored = False
+    for pattern, negated in rules:
+        if any(pattern.match(p) for p in prefixes):
+            ignored = not negated
+    return ignored
+
+
+def docker_sources(text: str) -> list[str]:
+    joined = re.sub(r"\\\n\s*", " ", text)
+    sources: list[str] = []
+    for line in joined.splitlines():
+        stripped = line.strip()
+        for mount in re.findall(r"--mount=(\S+)", stripped):
+            options = dict(o.split("=", 1) for o in mount.split(",") if "=" in o)
+            source = options.get("source", options.get("src"))
+            if (
+                options.get("type") == "bind"
+                and source is not None
+                and "from" not in options
+            ):
+                sources.append(source)
+        if not stripped.upper().startswith(("COPY ", "ADD ")):
+            continue
+        rest = stripped.split(None, 1)[1]
+        flags = re.findall(r"--(\S+)", rest)
+        if any(f == "from" or f.startswith("from=") for f in flags):
+            continue
+        rest = re.sub(r"--\S+\s*", "", rest).strip()
+        if rest.startswith("["):
+            try:
+                items = json.loads(rest)
+            except json.JSONDecodeError:
+                continue
+            args = [a for a in items if isinstance(a, str)]
+        else:
+            args = rest.split()
+        sources += args[:-1]
+    return sources
+
+
+def docker_inputs(
+    root: Path, dockerfile: str, context: str, known: set[str]
+) -> set[str]:
+    context = "" if context in {".", ""} else context.strip("/")
+    docker_file = posixpath.normpath(posixpath.join(context, dockerfile))
+    if docker_file not in known:
+        return set()
+    specific = f"{docker_file}.dockerignore"
+    ignore = (
+        specific
+        if specific in known
+        else posixpath.normpath(posixpath.join(context, ".dockerignore"))
+    )
+    rules = dockerignore_rules((root / ignore).read_text()) if ignore in known else []
+    inputs = {docker_file}
+    if ignore in known:
+        inputs.add(ignore)
+    prefix = f"{context}/" if context else ""
+    context_files = [p[len(prefix) :] for p in known if p.startswith(prefix)]
+    for source in docker_sources((root / docker_file).read_text()):
+        source = posixpath.normpath(source)
+        if source in {".", "/", ""}:
+            inputs |= {
+                prefix + p for p in context_files if not docker_ignored(p, rules)
+            }
+            continue
+        pattern = glob_regex(source)
+        for p in context_files:
+            under = p == source or p.startswith(source + "/")
+            if (under or pattern.match(p)) and not docker_ignored(p, rules):
+                inputs.add(prefix + p)
+    return inputs
+
+
+def workflow_dockerfiles(
+    root: Path, steps: list[dict[str, object]], sources: set[str]
+) -> set[tuple[str, str]]:
+    found: set[tuple[str, str]] = set()
+    for step in steps:
+        uses = step.get("uses")
+        if isinstance(uses, str) and uses.startswith("docker/build-push-action"):
+            with_ = step.get("with")
+            if isinstance(with_, dict):
+                context = with_.get("context", ".")
+                file = with_.get("file")
+                if isinstance(context, str):
+                    name = (
+                        file
+                        if isinstance(file, str)
+                        else posixpath.join(context, "Dockerfile")
+                    )
+                    found.add((name, context))
+        run = step.get("run")
+        if isinstance(run, str) and DOCKER_BUILD.search(run):
+            match = DOCKERFILE_FLAG.search(run)
+            words = run.split()
+            context = words[-1] if words else "."
+            name = next((g for g in match.groups() if g), None) if match else None
+            found.add((name if name is not None else "Dockerfile", context))
+    texts = [
+        (root / source).read_text(errors="replace")
+        for source in sources
+        if source.endswith(JS_SUFFIXES)
+    ]
+    builds = any(
+        DOCKER_BUILD.search(text) or '"docker", "build"' in text for text in texts
+    )
+    for text in texts if builds else []:
+        for match in DOCKERFILE_FLAG.finditer(text):
+            name = next((g for g in match.groups() if g), None)
+            if (
+                name is not None
+                and "${" not in name
+                and "Dockerfile" in PurePosixPath(name).name
+            ):
+                found.add((name, "."))
+    return found
+
+
+def lint_scan_files(root: Path, known: set[str], runs_deploy: bool) -> set[str]:
+    leak = "packages/verify/src/cloud-leak.ts"
+    if not runs_deploy or leak not in known:
+        return set()
+    text = (root / leak).read_text()
+    files: set[str] = set()
+    roots = re.search(r"const ROOTS = \[([^\]]*)\]", text)
+    if roots is not None:
+        for value in re.findall(r'"([^"]+)"', roots.group(1)):
+            files |= {p for p in known if p == value or p.startswith(value + "/")}
+    compose = re.search(r"const COMPOSE_DIRS = \[([^\]]*)\]", text)
+    if compose is not None:
+        for value in re.findall(r'"([^"]*)"', compose.group(1)):
+            prefix = "" if value == "" else value + "/"
+            files |= {
+                p
+                for p in known
+                if p.startswith(prefix)
+                and "/" not in p[len(prefix) :]
+                and COMPOSE_FILE.match(p[len(prefix) :])
+            }
+    return files
+
+
+def top_package(path: str) -> str:
+    parts = path.split("/")
+    if parts[0] == "packages" and len(parts) > 1:
+        return "/".join(parts[:2])
+    return parts[0]
+
+
+def shim_targets(root: Path, path: str) -> list[str]:
+    parent = PurePosixPath(path).parent
+    targets: list[str] = []
+    if path.endswith(".py"):
+        try:
+            body = ast.parse((root / path).read_bytes()).body
+        except SyntaxError:
+            return []
+        for node in body:
+            if isinstance(node, ast.Import):
+                targets += ["pkg:" + a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    base = parent if node.level == 1 else parent.parents[node.level - 2]
+                    mod = node.module.replace(".", "/") if node.module else ""
+                    targets.append("path:" + str(normalize(base / mod)))
+                elif node.module:
+                    targets.append("pkg:" + node.module)
+    else:
+        tree = Parser(TSX if path.endswith("x") else TYPESCRIPT).parse(
+            (root / path).read_bytes()
+        )
+        for statement in tree.root_node.named_children:
+            source = statement.child_by_field_name("source")
+            if statement.type != "export_statement" or source is None:
+                continue
+            spec = literal_text(source)
+            if spec is None:
+                continue
+            if spec.startswith("."):
+                targets.append("path:" + str(normalize(parent / spec)))
+            else:
+                targets.append("bare:" + spec)
+    return targets
+
+
+def target_package(target: str, shim: str) -> str | None:
+    kind, _, value = target.partition(":")
+    if kind == "path":
+        return top_package(value)
+    if kind == "pkg":
+        head = value.split(".")[0]
+        if head == "app":
+            return "backend"
+        if head == "framework_core":
+            return "packages/framework-core"
+        return head
+    if value.startswith(("@/", "#")):
+        return top_package(shim)
+    parts = value.split("/")
+    return "/".join(parts[:2]) if value.startswith("@") else parts[0]
+
+
+def compat_shim_findings(
+    root: Path, paths: list[str], generated: set[str]
+) -> list[Finding]:
+    findings: list[Finding] = []
+    for path in sorted(set(paths) - generated - SHIM_BASELINE):
+        name = PurePosixPath(path).name
+        if path.endswith(".py") and name != "__init__.py":
+            shim = python_shim((root / path).read_bytes())
+        elif path.endswith((".ts", ".tsx")) and name not in {"index.ts", "index.tsx"}:
+            shim = typescript_shim(path, (root / path).read_bytes())
+        else:
+            continue
+        if not shim:
+            continue
+        own = top_package(path)
+        others = sorted(
+            {
+                package
+                for t in shim_targets(root, path)
+                if (package := target_package(t, path)) is not None and package != own
+            }
+        )
+        if others:
+            findings.append(
+                (
+                    path,
+                    1,
+                    "compat-shim",
+                    f"re-export-only module forwards {', '.join(others)}; import that package directly",
+                )
+            )
+    return findings
+
+
+def package_name(spec: str) -> str:
+    parts = spec.split("/")
+    return "/".join(parts[:2]) if spec.startswith("@") else parts[0]
+
+
+def declared_dependencies(root: Path, manifest: str) -> set[str]:
+    try:
+        data = json.loads((root / manifest).read_text())
+    except (OSError, json.JSONDecodeError):
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    names: set[str] = set()
+    for field in DEPENDENCY_FIELDS:
+        deps = data.get(field)
+        if isinstance(deps, dict):
+            names |= set(deps)
+    return names
+
+
+def alias_prefixes(root: Path, directory: PurePosixPath) -> set[str]:
+    prefixes: set[str] = set()
+    current = directory
+    while True:
+        config = current / "tsconfig.json"
+        if (root / config).is_file():
+            try:
+                text = (root / config).read_text()
+                data = json.loads(re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL))
+            except json.JSONDecodeError:
+                data = None
+            options = data.get("compilerOptions") if isinstance(data, dict) else None
+            paths = options.get("paths") if isinstance(options, dict) else None
+            if isinstance(paths, dict):
+                prefixes |= {k.removesuffix("*") for k in paths}
+            break
+        if str(current) == ".":
+            break
+        current = current.parent
+    return prefixes
+
+
+def module_specifiers(path: str, source: bytes) -> list[tuple[int, str]]:
+    tree = Parser(TSX if path.endswith(("x", ".js", ".jsx")) else TYPESCRIPT).parse(
+        source
+    )
+    found: list[tuple[int, str]] = []
+    for node in walk(tree.root_node):
+        spec: Node | None = None
+        if node.type in {"import_statement", "export_statement"}:
+            spec = node.child_by_field_name("source")
+        elif node.type == "call_expression":
+            fn = node.child_by_field_name("function")
+            args = node.child_by_field_name("arguments")
+            if fn is None or args is None:
+                continue
+            is_import = fn.type == "import"
+            is_require = fn.type == "identifier" and fn.text == b"require"
+            if (is_import or is_require) and args.named_child_count >= 1:
+                spec = args.named_children[0]
+        elif node.type == "import_require_clause":
+            spec = next((c for c in node.named_children if c.type == "string"), None)
+        if spec is None:
+            continue
+        text = literal_text(spec)
+        if text is not None:
+            found.append((spec.start_point[0] + 1, text))
+    return found
+
+
+def undeclared_dependency_findings(
+    root: Path, paths: list[str], generated: set[str]
+) -> list[Finding]:
+    known = set(paths)
+    root_deps = (
+        declared_dependencies(root, "package.json")
+        if "package.json" in known
+        else set()
+    )
+    findings: list[Finding] = []
+    manifest_cache: dict[str, set[str]] = {}
+    alias_cache: dict[PurePosixPath, set[str]] = {}
+    for path in paths:
+        if path in generated or not path.endswith(JS_SUFFIXES):
+            continue
+        directory = PurePosixPath(path).parent
+        manifest: str | None = None
+        current = directory
+        while True:
+            candidate = (
+                str(current / "package.json") if str(current) != "." else "package.json"
+            )
+            if candidate in known:
+                manifest = candidate
+                break
+            if str(current) == ".":
+                break
+            current = current.parent
+        if manifest is None:
+            continue
+        if manifest not in manifest_cache:
+            manifest_cache[manifest] = declared_dependencies(root, manifest)
+        declared = manifest_cache[manifest] | root_deps
+        for line, spec in module_specifiers(path, (root / path).read_bytes()):
+            if spec.startswith(("./", "../", "/", "node:", "bun:")) or spec in {
+                ".",
+                "..",
+            }:
+                continue
+            name = package_name(spec)
+            if name in NODE_BUILTINS or name == "bun":
+                continue
+            if directory not in alias_cache:
+                alias_cache[directory] = alias_prefixes(root, directory)
+            if (
+                any(
+                    spec.startswith(prefix)
+                    for prefix in alias_cache[directory]
+                    if prefix.endswith("/")
+                )
+                or spec in alias_cache[directory]
+            ):
+                continue
+            if name in declared:
+                continue
+            findings.append(
+                (
+                    path,
+                    line,
+                    "undeclared-dependency",
+                    f'"{name}" is imported but not declared in {manifest} or package.json',
+                )
+            )
     return findings
 
 
@@ -620,6 +1110,7 @@ def main() -> int:
         + shim_findings(root, paths, generated)
         + workflow_findings(root, paths)
         + cloud_leak_ci_findings(root, paths)
+        + undeclared_dependency_findings(root, paths, generated)
     )
     for path, line, category, detail in sorted(findings):
         sys.stdout.write(f"{path}:{line}: {category}: {detail}\n")
@@ -848,6 +1339,184 @@ count = 0 | if ready: |     count += 1
             "mobile/src/app.ts": 'import { live } from "./facade";\nexport { live };\n',
         }
         self.repo(live, 0)
+
+    def test_path_filter_inputs(self) -> None:
+        flow = ".github/workflows/verify-deploy.yml"
+
+        def workflow(
+            paths: list[str], run: str = "./verify deploy --json", bun: bool = True
+        ) -> str:
+            steps = "      - run: bun ci\n" if bun else ""
+            return (
+                "on:\n  pull_request:\n    paths:\n"
+                + "".join(f"      - {p}\n" for p in paths)
+                + f"jobs:\n  d:\n    steps:\n{steps}      - run: {run}\n"
+            )
+
+        base = {
+            "verify": "#!/usr/bin/env bash\n",
+            "packages/verify/src/cli.ts": "export {};\n",
+            "package.json": "{}\n",
+            "bun.lock": "{}\n",
+            ".tool-versions": "bun 1.3.12\n",
+        }
+        covered = [
+            "verify",
+            "packages/verify/**",
+            "package.json",
+            "bun.lock",
+            ".tool-versions",
+        ]
+        self.repo({**base, flow: workflow(covered)}, 0)
+        self.repo(
+            {**base, flow: workflow([*covered[:3], ".tool-versions"])},
+            1,
+            "path-filter",
+            "bun.lock",
+        )
+        self.repo(
+            {**base, flow: workflow(covered[:4])}, 1, "path-filter", ".tool-versions"
+        )
+        self.repo(
+            {
+                **base,
+                flow: "on:\n  pull_request:\njobs:\n  d:\n    steps:\n      - run: bun ci\n      - run: ./verify deploy\n",
+            },
+            0,
+        )
+
+        docker = {
+            **base,
+            "packages/verify/src/cli.ts": 'import { drill } from "./drill";\nexport { drill };\n',
+            "packages/verify/src/drill.ts": 'const build = ["-f", "backend/Dockerfile", "."];\nexport const drill = ["docker", "build", ...build];\n',
+            "backend/Dockerfile": "FROM scratch\nCOPY ./backend/app /app\nRUN --mount=type=bind,source=uv.lock uv sync\n",
+            "backend/app/main.py": "x = 1\n",
+            "backend/tests/test_x.py": "x = 1\n",
+            "uv.lock": "\n",
+            ".dockerignore": "backend/tests\nmobile\n",
+            "mobile/app.ts": "export {};\n",
+        }
+        docker_paths = [
+            *covered,
+            "backend/Dockerfile",
+            "backend/app/**",
+            "uv.lock",
+            ".dockerignore",
+        ]
+        self.repo({**docker, flow: workflow(docker_paths)}, 0)
+        self.repo(
+            {**docker, flow: workflow([p for p in docker_paths if p != "uv.lock"])},
+            1,
+            "uv.lock",
+        )
+        self.repo(
+            {
+                **docker,
+                flow: workflow([p for p in docker_paths if p != "backend/app/**"]),
+            },
+            1,
+            "backend/app/main.py",
+        )
+        self.repo(
+            {
+                **docker,
+                flow: workflow([p for p in docker_paths if p != ".dockerignore"]),
+            },
+            1,
+            ".dockerignore",
+        )
+        self.repo(
+            {**docker, flow: workflow(covered, run="./verify cloud --static")},
+            0,
+        )
+
+        leak = {
+            **base,
+            "packages/verify/src/cli.ts": 'import { leaks } from "./cloud-leak";\nexport { leaks };\n',
+            "packages/verify/src/cloud-leak.ts": 'const ROOTS = ["frontend", "infra"];\nconst COMPOSE_DIRS = [""];\nexport const leaks = 1;\n',
+            ".github/workflows/verify.yml": "on:\n  pull_request:\njobs:\n  verify:\n    steps:\n      - run: ./verify deploy --static --json\n",
+            "frontend/src/a.ts": "export {};\n",
+            "infra/main.tf": "\n",
+            "compose.yml": "\n",
+        }
+        leak_paths = [*covered, "frontend/**", "infra/**", "compose.yml"]
+        self.repo({**leak, flow: workflow(leak_paths)}, 0)
+        self.repo(
+            {**leak, flow: workflow([*covered, "frontend/**", "compose.yml"])},
+            1,
+            "infra/main.tf",
+        )
+        self.repo(
+            {**leak, flow: workflow([*covered, "frontend/**", "infra/**"])},
+            1,
+            "compose.yml",
+        )
+        self.repo(
+            {
+                **leak,
+                flow: workflow(
+                    [*covered, "frontend/**"], run="./verify cloud --static"
+                ),
+            },
+            0,
+        )
+
+    def test_compat_shims(self) -> None:
+        cross = {
+            "mobile/src/llm/types.ts": 'export * from "../../../packages/llm/src/types";\n',
+            "packages/llm/src/types.ts": "export type T = 1;\n",
+            "mobile/src/app.ts": 'import type { T } from "./llm/types";\nexport type { T };\n',
+            "backend/app/outbox/models.py": "from framework_core.outbox.models import OutboxEvent\n",
+            "packages/framework-core/src/framework_core/outbox/models.py": "class OutboxEvent:\n    pass\n",
+            "backend/app/use.py": "from app.outbox.models import OutboxEvent\n",
+        }
+        self.repo(
+            cross,
+            1,
+            "mobile/src/llm/types.ts:1: compat-shim",
+            "backend/app/outbox/models.py:1: compat-shim",
+        )
+        self.repo(
+            {
+                "mobile/src/facade.ts": 'export * from "./live";\n',
+                "mobile/src/live.ts": "export const live = 1;\n",
+                "mobile/src/app.ts": 'import { live } from "./facade";\nexport { live };\n',
+                "backend/app/__init__.py": "from framework_core.outbox import Event\n",
+                "mobile/src/llm/index.ts": 'export * from "../../../packages/llm/src/index";\n',
+                "packages/llm/src/index.ts": "export const a = 1;\n",
+                "mobile/src/use.ts": 'import { a } from "./llm";\nexport { a };\n',
+            },
+            0,
+        )
+
+    def test_undeclared_dependencies(self) -> None:
+        self.repo(
+            {
+                "packages/llm/package.json": '{"name": "@framework/llm"}',
+                "packages/llm/src/llama-rn.ts": 'export const load = () => import("llama.rn");\n',
+            },
+            1,
+            "packages/llm/src/llama-rn.ts:1: undeclared-dependency",
+            '"llama.rn"',
+        )
+        self.repo(
+            {
+                "packages/llm/package.json": '{"name": "@framework/llm", "peerDependencies": {"llama.rn": "*"}}',
+                "packages/llm/src/llama-rn.ts": 'export const load = () => import("llama.rn");\n',
+                "packages/llm/src/ok.ts": 'import { readFileSync } from "node:fs";\nimport { test } from "bun:test";\nimport { x } from "./llama-rn";\nconst s = \'import("nope")\';\nexport { readFileSync, test, x, s };\n',
+            },
+            0,
+        )
+        self.repo(
+            {
+                "package.json": '{"devDependencies": {"knip": "6"}}',
+                "frontend/package.json": '{"dependencies": {"react": "19"}}',
+                "frontend/tsconfig.json": '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+                "frontend/src/a.ts": 'import React from "react";\nimport k from "knip";\nimport { b } from "@/b";\nconst c = require("left-pad");\nexport { React, k, b, c };\n',
+            },
+            1,
+            '"left-pad"',
+        )
 
 
 if __name__ == "__main__":

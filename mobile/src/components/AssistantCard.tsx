@@ -1,8 +1,7 @@
+import { LLMError } from "@framework/llm/types"
 import { useEffect, useRef, useState } from "react"
 import { View } from "react-native"
-
 import { useLLM } from "../llm/provider"
-import { LLMError } from "../llm/types"
 import { Button, Card, Input, StreamingText, Text, useTheme } from "../ui"
 
 export function AssistantCard() {

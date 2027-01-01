@@ -1,9 +1,9 @@
 from collections.abc import Generator
 
 import pytest
+from framework_core.outbox.registry import reset_registry
 from sqlalchemy import Engine
 
-from app.outbox.registry import reset_registry
 from tests.conftest import _truncate
 
 

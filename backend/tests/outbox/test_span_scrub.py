@@ -1,11 +1,11 @@
 import pytest
+from framework_core.outbox.delivery import deliver
+from framework_core.outbox.models import OutboxEvent
+from framework_core.outbox.store import claim
 from sqlalchemy import Engine
 from sqlmodel import Session
 
 from app.outbox import Event, handler
-from app.outbox.delivery import deliver
-from app.outbox.models import OutboxEvent
-from app.outbox.store import claim
 from app.resources.user.models import User
 from tests.outbox.support import LEASE
 from tests.utils.otel import assert_errors_without, span_exporter

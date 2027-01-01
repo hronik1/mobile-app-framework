@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
-import { runLLMContractTests } from "../../src/llm/contract"
-import { FakeLLM } from "../../src/llm/fake"
-import { LLMError, type LLMErrorCode, type Token } from "../../src/llm/types"
+import { runLLMContractTests } from "@framework/llm/contract"
+import { FakeLLM } from "@framework/llm/fake"
+import { LLMError, type LLMErrorCode, type Token } from "@framework/llm/types"
 
 const model = { id: "fake", uri: "memory://fake" }
 

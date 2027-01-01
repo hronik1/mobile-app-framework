@@ -5,11 +5,11 @@ from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import TypedDict, Unpack
 
+from framework_core.outbox.models import OutboxDeadLetter, OutboxEvent, ProcessedEvent
+from framework_core.outbox.worker import Worker, WorkerConfig
 from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, select
 
-from app.outbox.models import OutboxDeadLetter, OutboxEvent, ProcessedEvent
-from app.outbox.worker import Worker, WorkerConfig
 from app.resources.item.models import Item
 from app.resources.user.models import User
 

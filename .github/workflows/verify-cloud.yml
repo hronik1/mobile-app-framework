@@ -6,10 +6,17 @@ on:
       - infra/**
       - ops/deploy/**
       - packages/verify/**
+      - package.json
+      - frontend/package.json
+      - packages/deploy/package.json
+      - packages/llm/package.json
+      - packages/react-email/package.json
+      - packages/tokens/package.json
+      - bun.lock
+      - .tool-versions
       - verify
       - mobile/scripts/maestro-flows.ts
       - mobile/src/client/**
-      - mobile/src/llm/types.ts
       - packages/llm/src/types.ts
       - packages/tokens/src/**
       - .github/workflows/verify-cloud.yml

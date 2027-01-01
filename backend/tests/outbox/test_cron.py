@@ -1,8 +1,7 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-
-from app.outbox.cron import parse_cron
+from framework_core.outbox.cron import parse_cron
 
 WEEK = timedelta(days=7)
 

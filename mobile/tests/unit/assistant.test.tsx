@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test"
+import { FakeLLM } from "@framework/llm/fake"
+import { LlamaRnLLM } from "@framework/llm/llama-rn"
+import { LLMError } from "@framework/llm/types"
 import { act } from "react"
 import type { Root } from "test-renderer"
-
 import { AssistantCard } from "../../src/components/AssistantCard"
-import { FakeLLM } from "../../src/llm/fake"
-import { LlamaRnLLM } from "../../src/llm/llama-rn"
 import { createLLM, LLMProvider } from "../../src/llm/provider"
-import { LLMError } from "../../src/llm/types"
 import { render } from "./render"
 
 const model = { id: "fake", uri: "fake://model" }

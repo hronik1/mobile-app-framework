@@ -2,6 +2,10 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from framework_core.outbox.delivery import deliver
+from framework_core.outbox.metrics import register_outbox_gauges
+from framework_core.outbox.models import OutboxDeadLetter, OutboxEvent, utcnow
+from framework_core.outbox.store import claim
 from opentelemetry import trace
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 from opentelemetry.sdk.trace import ReadableSpan
@@ -10,10 +14,6 @@ from sqlmodel import Session, select
 
 from app.core.config import settings
 from app.outbox import Event, handler, publish
-from app.outbox.delivery import deliver
-from app.outbox.metrics import register_outbox_gauges
-from app.outbox.models import OutboxDeadLetter, OutboxEvent, utcnow
-from app.outbox.store import claim
 from app.resources.item.events import log_item_created
 from tests.outbox.support import LEASE, RunningWorker, status_of, wait_until
 from tests.utils.otel import json_logs, metric_points, span_exporter
