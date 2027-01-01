@@ -23,6 +23,9 @@ api:
   maxReplicas: 2
   canary:
     pause: 1s
+  analysis:
+    count: 1
+    interval: 1s
 
 ingress:
   host: api.localhost

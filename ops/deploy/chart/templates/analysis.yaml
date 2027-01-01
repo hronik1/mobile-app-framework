@@ -1,0 +1,57 @@
+{{- $a := required "api.analysis is required" .Values.api.analysis }}
+{{- if not (eq (kindOf $a.enabled) "bool") }}
+{{- fail "api.analysis.enabled must be a boolean" }}
+{{- end }}
+{{- if $a.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-canary
+  labels: {{- include "maf.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: maf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: api
+    rollouts-pod-template-hash: initial
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: api-canary
+  labels: {{- include "maf.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  metrics:
+    {{- $count := required "api.analysis.count is required" $a.count }}
+    {{- if not (regexMatch "^[1-9][0-9]*$" (toString $count)) }}
+    {{- fail "api.analysis.count must be a positive integer" }}
+    {{- end }}
+    {{- range $check := list (dict "name" "readiness" "path" "/readyz" "success" "result.status == 'ok'") (dict "name" "image-digest" "path" "/api/v1/meta" "success" (printf "result.image_digest == '%s'" .Values.image.digest)) }}
+    - name: {{ $check.name }}
+      count: {{ $count }}
+      interval: {{ required "api.analysis.interval is required" $a.interval | quote }}
+      initialDelay: {{ required "api.canary.pause is required" $.Values.api.canary.pause | quote }}
+      failureLimit: 0
+      consecutiveErrorLimit: 3
+      successCondition: {{ $check.success | quote }}
+      failureCondition: {{ printf "!(%s)" $check.success | quote }}
+      provider:
+        web:
+          url: {{ printf "http://api-canary.%s.svc:8000%s" $.Release.Namespace $check.path | quote }}
+          timeoutSeconds: {{ required "api.analysis.timeoutSeconds is required" $a.timeoutSeconds }}
+    {{- end }}
+    {{- with $a.extraMetrics }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

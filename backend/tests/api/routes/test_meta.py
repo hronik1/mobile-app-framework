@@ -8,7 +8,7 @@ from openfeature.flag_evaluation import FlagResolutionDetails
 from openfeature.provider.in_memory_provider import InMemoryFlag
 from sqlmodel import Session
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.security import create_access_token
 from app.flags import INTERNAL_EXAMPLE, WELCOME_BANNER
 from app.resources.user.models import User
@@ -55,13 +55,42 @@ def test_meta_has_the_versions_and_only_public_flags(
     client: TestClient, flags: SetFlags, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "MIN_SUPPORTED_APP_VERSION", "1.4.0")
+    monkeypatch.setattr(settings, "IMAGE_DIGEST", None)
     flags({WELCOME_BANNER.key: "Hi", INTERNAL_EXAMPLE.key: True})
 
     assert client.get(META).json() == {
         "api_version": "v1",
         "min_supported_app_version": "1.4.0",
+        "image_digest": None,
         "flags": {WELCOME_BANNER.key: "Hi"},
     }
+
+
+@pytest.mark.parametrize(
+    ("digest", "expected"),
+    [
+        (None, None),
+        ("sha256:" + "a" * 64, "sha256:" + "a" * 64),
+    ],
+    ids=["unset", "set"],
+)
+def test_meta_reports_the_image_digest_from_the_environment(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    digest: str | None,
+    expected: str | None,
+) -> None:
+    if digest is None:
+        monkeypatch.delenv("IMAGE_DIGEST", raising=False)
+    else:
+        monkeypatch.setenv("IMAGE_DIGEST", digest)
+    configured = Settings()
+    monkeypatch.setattr(settings, "IMAGE_DIGEST", configured.IMAGE_DIGEST)
+
+    response = client.get(META)
+
+    assert response.status_code == 200
+    assert response.json()["image_digest"] == expected
 
 
 @pytest.mark.usefixtures("targeted")

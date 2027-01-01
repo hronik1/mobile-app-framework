@@ -121,6 +121,18 @@ Valkey is off by default. To add it and to use the APIs, see [backend/README.md]
 
 `runDriverConformance` in `packages/deploy/src/conformance.ts` checks a driver against an environment with no release. The environment's `/api/v1/meta` endpoint must return the serving image as `image_digest`.
 
+### Argo CD and Kargo setup
+
+Before applying the manifests, replace `https://github.com/mobile-app-framework/mobile-app-framework.git` in `ops/deploy/argo/` and `ops/deploy/kargo/` with your repository URL. Set the image repository in `ops/deploy/kargo/warehouse.yaml` and both Kargo stages to match `image.repository` in `ops/deploy/chart/values.yaml`. Publish backend images with the full Git commit SHA as the tag. The Kargo manifests target Kargo v1.12.
+
+1. In each environment's cluster, apply `ops/deploy/argo/project.yaml`, then create the `maf-secrets` Secret in namespace `app`.
+2. Adjust the `developers` and `deployers` groups in `ops/deploy/argo/rbac.yaml` to match your identity provider, then apply that file.
+3. Apply `ops/deploy/argo/app-preprod.yaml` in the pre-prod cluster. Apply `ops/deploy/argo/app-prod.yaml` in the production cluster.
+4. Install Kargo in the pre-prod cluster and apply `ops/deploy/kargo/project.yaml`. If the `ProjectConfig` fails because Kargo is still creating the `maf` namespace, repeat the command.
+5. Create a repository credentials Secret in the Kargo `maf` namespace with label `kargo.akuity.io/cred-type: git`. Then apply `warehouse.yaml`, `stage-preprod.yaml`, and `stage-prod.yaml` from `ops/deploy/kargo/` in that order.
+
+For rollback instructions, see [Roll back an application release](ops/deploy/ROLLBACK.md).
+
 ## Docker Compose Files and Environment Variables
 
 The main `compose.yml` file contains the configuration shared by the whole stack. Docker Compose loads it automatically.

@@ -40,6 +40,12 @@ api:
   preStopSleepSeconds: 5
   canary:
     pause: 30s
+  analysis:
+    enabled: true
+    count: 2
+    interval: 5s
+    timeoutSeconds: 5
+    extraMetrics: []
   resources:
     requests:
       cpu: 100m

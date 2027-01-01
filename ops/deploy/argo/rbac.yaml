@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  policy.default: ""
+  scopes: "[groups]"
+  policy.csv: |
+    p, role:developer, applications, get, maf/maf-preprod, allow
+    p, role:developer, applications, get, maf/maf-prod, allow
+    p, role:developer, logs, get, maf/maf-preprod, allow
+    p, role:developer, logs, get, maf/maf-prod, allow
+    p, role:developer, projects, get, maf, allow
+    p, role:deployer, applications, sync, maf/maf-preprod, allow
+    p, role:deployer, applications, sync, maf/maf-prod, allow
+    g, role:deployer, role:developer
+    g, developers, role:developer
+    g, deployers, role:deployer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: maf-rollout-operator
+  namespace: app
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    resourceNames: ["api"]
+    verbs: ["get"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts/status"]
+    resourceNames: ["api"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: maf-rollout-operator
+  namespace: app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: maf-rollout-operator
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: deployers

@@ -21,13 +21,28 @@ spec:
     canary:
       maxSurge: 1
       maxUnavailable: 0
+      {{- if .Values.api.analysis.enabled }}
+      canaryService: api-canary
+      {{- end }}
       steps:
         - setWeight: 10
+        {{- if .Values.api.analysis.enabled }}
+        - analysis:
+            templates:
+              - templateName: api-canary
+        {{- else }}
         - pause:
             duration: {{ .Values.api.canary.pause }}
+        {{- end }}
         - setWeight: 50
+        {{- if .Values.api.analysis.enabled }}
+        - analysis:
+            templates:
+              - templateName: api-canary
+        {{- else }}
         - pause:
             duration: {{ .Values.api.canary.pause }}
+        {{- end }}
         - setWeight: 100
   template:
     metadata:
@@ -48,6 +63,8 @@ spec:
               containerPort: 8000
           env: {{- include "maf.secretEnv" . | nindent 12 }}
             {{- include "maf.commonEnv" . | nindent 12 }}
+            - name: IMAGE_DIGEST
+              value: {{ .Values.image.digest | quote }}
             {{- include "maf.poolEnv" (dict "poolSize" .Values.api.dbPoolSize "maxOverflow" .Values.api.dbMaxOverflow) | nindent 12 }}
             {{- if .Values.flagd.enabled }}
             - name: FLAGS_PROVIDER

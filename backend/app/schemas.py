@@ -12,6 +12,7 @@ class Message(SQLModel):
 class MetaPublic(SQLModel):
     api_version: str
     min_supported_app_version: str
+    image_digest: str | None = None
     flags: dict[str, FlagValue]
 
 

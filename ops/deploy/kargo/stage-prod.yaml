@@ -1,0 +1,68 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: maf
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: maf
+      sources:
+        stages:
+          - preprod
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/mobile-app-framework/mobile-app-framework.git
+        - name: imageRepo
+          value: ghcr.io/mobile-app-framework/backend
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./out
+        - uses: yaml-update
+          config:
+            path: ./out/ops/deploy/values/prod.yaml
+            updates:
+              - key: image.digest
+                value: ${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./out
+            message: "deploy: promote ${{ imageFrom(vars.imageRepo).Digest }} to prod"
+        - uses: git-push
+          as: push
+          if: ${{ status('commit') != 'Skipped' }}
+          config:
+            path: ./out
+            generateTargetBranch: true
+        - uses: git-open-pr
+          as: pr
+          if: ${{ status('commit') != 'Skipped' }}
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            sourceBranch: ${{ outputs.push.branch }}
+            targetBranch: main
+            title: "deploy: promote ${{ imageFrom(vars.imageRepo).Digest }} to prod"
+            description: |
+              ## Why
+              The image passed the pre-prod canary and is ready for production review.
+
+              ## Summary
+              Updates image.digest in ops/deploy/values/prod.yaml to ${{ imageFrom(vars.imageRepo).Digest }}.
+
+              ## Verification
+              Kargo confirmed that the pre-prod Argo CD Application is synced and healthy.
+        - uses: git-wait-for-pr
+          if: ${{ status('pr') != 'Skipped' }}
+          retry:
+            timeout: 168h
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            prNumber: ${{ outputs.pr.pr.id }}

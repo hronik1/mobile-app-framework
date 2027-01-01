@@ -20,5 +20,6 @@ def read_meta(user: OptionalUser) -> MetaPublic:
     return MetaPublic(
         api_version=settings.API_V1_STR.rsplit("/", 1)[-1],
         min_supported_app_version=settings.MIN_SUPPORTED_APP_VERSION,
+        image_digest=settings.IMAGE_DIGEST,
         flags=evaluate_public(context),
     )

@@ -139,6 +139,10 @@ export type MetaPublic = {
      */
     min_supported_app_version: string;
     /**
+     * Image Digest
+     */
+    image_digest?: string | null;
+    /**
      * Flags
      */
     flags: {
