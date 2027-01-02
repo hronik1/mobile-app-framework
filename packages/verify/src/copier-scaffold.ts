@@ -200,8 +200,16 @@ async function deployDriverChecks(source: string, parent: string, log: string): 
 			await must(["git", ...args], app, log, `git ${args[0]}`);
 		}
 		await must(["git", "init", "-q", "--bare", origin], parent, log, "git init bare origin");
-		await must(["git", "--git-dir", origin, "config", "receive.shallowUpdate", "true"], parent, log, "git config receive.shallowUpdate");
-		await must(["git", "push", "-q", origin, "HEAD:refs/heads/main"], source, log, "git push source history to origin main");
+		const tree = (await must(["git", "rev-parse", "HEAD^{tree}"], source, log, "git rev-parse source tree")).trim();
+		const snapshot = (
+			await must(
+				["git", "-c", "user.name=verify", "-c", "user.email=verify@example.com", "commit-tree", tree, "-m", "snapshot"],
+				source,
+				log,
+				"git commit-tree snapshot",
+			)
+		).trim();
+		await must(["git", "push", "-q", origin, snapshot + ":refs/heads/main"], source, log, "git push snapshot to origin main");
 		await must(["git", "remote", "add", "origin", origin], app, log, "git remote add origin");
 		await must(["git", "fetch", "-q", "origin"], app, log, "git fetch origin");
 		const head = (await must(["git", "rev-parse", "HEAD"], app, log, "git rev-parse HEAD")).trim();
