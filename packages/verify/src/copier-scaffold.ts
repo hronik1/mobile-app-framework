@@ -200,9 +200,18 @@ async function deployDriverChecks(source: string, parent: string, log: string): 
 			await must(["git", ...args], app, log, `git ${args[0]}`);
 		}
 		await must(["git", "init", "-q", "--bare", origin], parent, log, "git init bare origin");
+		await must(["git", "--git-dir", origin, "config", "receive.shallowUpdate", "true"], parent, log, "git config receive.shallowUpdate");
 		await must(["git", "push", "-q", origin, "HEAD:refs/heads/main"], source, log, "git push source history to origin main");
 		await must(["git", "remote", "add", "origin", origin], app, log, "git remote add origin");
 		await must(["git", "fetch", "-q", "origin"], app, log, "git fetch origin");
+		const head = (await must(["git", "rev-parse", "HEAD"], app, log, "git rev-parse HEAD")).trim();
+		for (const env of ["sandbox", "preprod", "prod"]) {
+			const revision = join(app, "infra/terraform/envs", env, "revision");
+			if (!existsSync(revision))
+				throw new SetupError("copier scaffold: infra/terraform/envs/" + env + "/revision is missing from the generated app");
+			await Bun.write(revision, head + "\n");
+		}
+		await must(["git", "commit", "-q", "-am", "pin environment revisions to the scaffold commit"], app, log, "git commit revisions");
 		await must(["bun", "install", "--frozen-lockfile"], app, log, `bun install in the ${driver} app`);
 		const verify = await run(["./verify", "deploy", "--static"], { cwd: app, log });
 		if (verify.code !== 0) problems.push(`./verify deploy --static exited ${verify.code} in the ${driver} app, see ${log}`);
