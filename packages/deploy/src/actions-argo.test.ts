@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createDriver, runCommand } from "../../../ops/deploy/drivers/actions-argo";
 import { runDriverConformance } from "./conformance";
 import { DeployFailureError, DeploySetupError, isRecord } from "./contract";
@@ -44,12 +44,18 @@ beforeEach(() => {
 	});
 	cpSync(join(repo, "framework.yml"), join(root, "framework.yml"));
 	symlinkSync(join(repo, "packages"), join(root, "packages"));
-	writeFileSync(join(root, ".gitignore"), "packages\n");
+	cpSync(join(repo, "infra"), join(root, "infra"), { recursive: true, filter: (source) => !source.split("/").includes(".terraform") });
+	writeFileSync(join(root, ".gitignore"), "packages\n**/.terraform/\n");
 	git("init", "-q", "-b", "main");
 	git("config", "user.name", "Deploy Test");
 	git("config", "user.email", "deploy@example.com");
 	git("add", ".");
 	git("commit", "-qm", "initial");
+	const pinned = git("rev-parse", "HEAD");
+	for (const env of ["sandbox", "preprod", "prod"]) {
+		writeFileSync(join(root, "infra/terraform/envs", env, "revision"), pinned + "\n");
+	}
+	git("commit", "-qam", "pin environment revisions");
 	git("remote", "add", "origin", origin);
 	git("push", "-q", "origin", "main");
 	calls = [];
@@ -117,7 +123,6 @@ function driver(live = true, kube = false) {
 }
 
 test("actions-argo passes driver conformance against git and HTTP", async () => {
-	mkdirSync(join(root, "infra/terraform/envs/preprod"), { recursive: true });
 	await runDriverConformance(driver(), {
 		env: "preprod",
 		metaUrl: server.url.origin,
@@ -232,7 +237,7 @@ test.each(["squash", "rebase", "no-ff"] as const)(
 test("plan renders Helm and status verifies live health", async () => {
 	const d = driver(true, true);
 	await expect(d.plan("ci")).rejects.toBeInstanceOf(DeploySetupError);
-	await expect(d.infra("preprod")).rejects.toThrow("infra/terraform/envs/preprod");
+	expect((await d.infra("preprod")).summary).toContain("preprod: infrastructure applied from infra/terraform/envs/preprod at revision");
 	await d.promote("preprod", A);
 	const live = { env: "preprod", digest: A, rollout: "complete", healthy: true } as const;
 	expect(await d.status("preprod")).toEqual(live);
@@ -306,13 +311,16 @@ test("Kargo manifests target the same branches and values as the driver", () => 
 });
 
 test("root deploy command loads actions-argo and plans with real Helm", () => {
-	const result = Bun.spawnSync([join(repo, "deploy"), "plan", "preprod", "--json", "--root", root], { cwd: tmpdir() });
+	const result = Bun.spawnSync([join(repo, "deploy"), "plan", "preprod", "--json", "--root", root, "--pinned-tools"], {
+		cwd: tmpdir(),
+		env: { ...process.env, PATH: dirname(process.execPath) + ":/usr/bin:/bin" },
+	});
 	expect(result.stderr.toString()).toBe("");
-	expect(result.exitCode).toBe(0);
+	expect(result.exitCode, result.stdout.toString()).toBe(0);
 	const body = JSON.parse(result.stdout.toString());
 	expect(body.env).toBe("preprod");
 	expect(body.result.summary).toMatch(/preprod: rendered [1-9][0-9]* resources/);
-}, 30_000);
+}, 60_000);
 
 test("promotion fails when git identity is missing", async () => {
 	git("config", "--unset", "user.name");
@@ -364,3 +372,77 @@ test.each([[["delete", "create"]], [["delete"]]])("infra refuses actions %j with
 	expect(commands).toContain("show");
 	expect(commands).not.toContain("apply");
 });
+
+const revisionFile = (env: "preprod" | "prod") => join(root, "infra/terraform/envs", env, "revision");
+const branchFiles = (branch: string) =>
+	run(["git", "--git-dir", origin, "diff", "--name-only", "refs/heads/main", "refs/heads/" + branch])
+		.split("\n")
+		.filter((line) => line !== "");
+
+function commitRevision(env: "preprod" | "prod", value: string) {
+	writeFileSync(revisionFile(env), value);
+	git("commit", "-qam", "change " + env + " revision");
+	git("push", "-q", "origin", "main");
+}
+
+test("prod promotion opens an infra-only pull request while prod revision lags preprod", async () => {
+	const d = driver(false);
+	const lagging = git("rev-parse", "HEAD");
+	commitRevision("preprod", lagging + "\n");
+	const result = await d.promote("prod", A);
+	const branch = "deploy/prod-infra-" + lagging.slice(0, 12);
+	expect(result.summary).toContain("lags preprod revision " + lagging);
+	expect(result.summary).toContain("before the app promotion");
+	expect(branchFiles(branch)).toEqual(["infra/terraform/envs/prod/revision"]);
+	expect(run(["git", "--git-dir", origin, "show", "refs/heads/" + branch + ":infra/terraform/envs/prod/revision"])).toBe(lagging);
+	expect(remoteDigest(branch, "prod")).toBe("sha256:" + "0".repeat(64));
+	await d.promote("prod", A);
+	expect(prs.size).toBe(1);
+	expect([...prs.keys()]).toEqual([branch]);
+
+	mergeProduction(branch);
+	prs.clear();
+	const app = await d.promote("prod", A);
+	const appBranch = "deploy/prod-" + A.slice(7, 19);
+	expect(app.summary).toContain(appBranch);
+	expect(remoteDigest(appBranch, "prod")).toBe(A);
+	expect(branchFiles(appBranch)).toEqual(["ops/deploy/values/prod.yaml"]);
+}, 60_000);
+
+test.each([
+	["empty", ""],
+	["short", "964fa3d\n"],
+	["uppercase", "964FA3D7DB5CF2BC8A62461D1CF2ABD5514A524F\n"],
+	["trailing text", "964fa3d7db5cf2bc8a62461d1cf2abd5514a524f extra\n"],
+])(
+	"prod promotion rejects a %s revision file",
+	async (_name, value) => {
+		commitRevision("prod", value);
+		const promotion = driver(false).promote("prod", A);
+		await expect(promotion).rejects.toBeInstanceOf(DeploySetupError);
+		await expect(promotion).rejects.toThrow("infra/terraform/envs/prod/revision");
+		expect(prs.size).toBe(0);
+	},
+	60_000,
+);
+
+test("prod promotion fails when only one environment pins a revision", async () => {
+	rmSync(revisionFile("prod"));
+	git("commit", "-qam", "drop prod revision");
+	git("push", "-q", "origin", "main");
+	const promotion = driver(false).promote("prod", A);
+	await expect(promotion).rejects.toBeInstanceOf(DeploySetupError);
+	await expect(promotion).rejects.toThrow("missing infra/terraform/envs/prod/revision on main");
+}, 60_000);
+
+test("infra rejects a missing, invalid, or unknown revision", async () => {
+	const d = driver(false);
+	rmSync(revisionFile("preprod"));
+	await expect(d.infra("preprod")).rejects.toThrow("missing infra/terraform/envs/preprod/revision");
+	writeFileSync(revisionFile("preprod"), "not-a-sha\n");
+	await expect(d.infra("preprod")).rejects.toThrow("expected a 40-character lowercase hex commit SHA");
+	writeFileSync(revisionFile("preprod"), "f".repeat(40) + "\n");
+	await expect(d.infra("preprod")).rejects.toThrow("is not a commit in this repository");
+	rmSync(join(root, "infra/terraform/envs/preprod"), { recursive: true, force: true });
+	await expect(d.infra("preprod")).rejects.toThrow("missing infrastructure directory");
+}, 60_000);

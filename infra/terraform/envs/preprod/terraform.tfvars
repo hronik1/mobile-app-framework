@@ -1,0 +1,9 @@
+region          = "us-east-1"
+size            = "small"
+arch            = "arm64"
+ssh_public_keys = []
+dns_zone        = "preprod.example.com"
+dns_name        = "preprod.example.com"
+cluster_name    = "maf"
+environment     = "preprod"
+node_count      = 1

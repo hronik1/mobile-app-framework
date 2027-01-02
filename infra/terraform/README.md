@@ -8,7 +8,7 @@ This directory provisions a Kubernetes cluster with k3s through OpenTofu. Each c
 - `contract/CONTRACT.md` is generated from `contract/contract.yaml`. Do not edit it by hand.
 - `contract/cloud-init.yaml.tftpl` installs k3s and is shared by every cloud module.
 - `modules/<cloud>/` creates the virtual machines, network rules, DNS records, object storage, content delivery, and workload identities on one cloud. Keep cloud-specific configuration in this directory.
-- `envs/<env>/` selects one cloud module for `sandbox`, `preprod`, or `prod`. Each environment stores its own state backend and sets its own input values.
+- `envs/<env>/` selects one cloud module for `sandbox`, `preprod`, or `prod`. Each environment stores its own state backend and sets its own input values. Before applying an environment, create its S3 state bucket and replace the placeholder bucket, account, and domain values. The `revision` file names the commit whose modules `./deploy infra` applies. Pre-prod and prod protect stateful resources from destruction; sandbox resources can be destroyed.
 
 ## Node bootstrap
 
@@ -38,7 +38,7 @@ From the repository root, run:
 ./verify deploy --static
 ```
 
-The first command checks that the generated contract document is current and runs OpenTofu validation, TFLint, and Trivy on each module under `modules/`. The second command checks for provider-specific identifiers in the shared files.
+The first command checks that the generated contract document is current and runs OpenTofu validation, TFLint, and Trivy on each module under `modules/` and each environment under `envs/`. The second command checks for provider-specific identifiers in the shared files.
 
 After changing `contract/contract.yaml`, regenerate the document from the repository root:
 

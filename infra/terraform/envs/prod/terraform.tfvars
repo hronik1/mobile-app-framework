@@ -1,0 +1,9 @@
+region          = "us-east-1"
+size            = "medium"
+arch            = "arm64"
+ssh_public_keys = []
+dns_zone        = "example.com"
+dns_name        = "example.com"
+cluster_name    = "maf"
+environment     = "prod"
+node_count      = 3

@@ -132,8 +132,12 @@ export async function actionsArgoConformance(
 		const infra = join(work, "infra/terraform/envs/preprod");
 		mkdirSync(infra, { recursive: true });
 		writeFileSync(join(infra, "main.tf"), 'resource "terraform_data" "conformance" {}\n');
+		rmSync(join(infra, "backend.tf"), { force: true });
 		await git("add", "-A");
 		await git("commit", "-qm", "verify: point preprod at the k3d registry");
+		writeFileSync(join(infra, "revision"), `${(await git("rev-parse", "HEAD")).trim()}\n`);
+		await git("add", "-A");
+		await git("commit", "-qm", "verify: pin preprod to the seeded revision");
 		await git("push", "-q", "origin", "main");
 
 		const gitPort = freePort();
