@@ -159,10 +159,12 @@ class DeployDriverScaffoldTest(unittest.TestCase):
         maestro.mkdir(parents=True, exist_ok=True)
         for flow in (ROOT / "mobile/.maestro").glob("*.yaml"):
             shutil.copy(flow, maestro / flow.name)
-        shutil.copytree(ROOT / "ops/deploy/drivers", root / "ops/deploy/drivers")
-        shutil.copytree(
-            ROOT / "ops/deploy/driver-templates", root / "ops/deploy/driver-templates"
-        )
+        drivers = root / "ops/deploy/drivers/actions-argo"
+        drivers.mkdir(parents=True)
+        (drivers / "index.ts").write_text("export const driver = 'actions-argo';\n")
+        template = root / "ops/deploy/driver-templates/octopus"
+        template.mkdir(parents=True)
+        (template / "index.ts").write_text("export const driver = 'octopus';\n")
         (root / ".copier-answers.yml").write_text(self.ANSWERS + driver_line)
         result = subprocess.run(
             [sys.executable, str(root / "scripts" / "scaffold-answers.py")],
@@ -184,7 +186,10 @@ class DeployDriverScaffoldTest(unittest.TestCase):
         self.assertEqual(
             sorted(p.name for p in (root / "ops/deploy/drivers").iterdir()), ["octopus"]
         )
-        self.assertTrue((root / "ops/deploy/drivers/octopus/index.ts").is_file())
+        self.assertEqual(
+            (root / "ops/deploy/drivers/octopus/index.ts").read_text(),
+            "export const driver = 'octopus';\n",
+        )
         self.assertFalse((root / "ops/deploy/driver-templates").exists())
         self.assertIn("deploy_driver: octopus", (root / "framework.yml").read_text())
         again = subprocess.run(
