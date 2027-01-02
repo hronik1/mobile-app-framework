@@ -430,7 +430,11 @@ export async function runDeployPackageTests(root: string, log?: string): Promise
 
 export async function checkDeployPackageTypes(root: string, log: string): Promise<string[]> {
 	try {
-		const sources = [...deploySources(root), ...deploySources(root, "ops/deploy/drivers")];
+		const sources = [
+			...deploySources(root),
+			...deploySources(root, "ops/deploy/drivers"),
+			...deploySources(root, "ops/deploy/driver-templates"),
+		];
 		if (!sources.some((file) => file.endsWith(".ts") || file.endsWith(".tsx"))) return [];
 		const cwd = join(root, "packages/deploy");
 		const tsc = Bun.resolveSync("typescript/bin/tsc", import.meta.dir);

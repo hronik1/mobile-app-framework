@@ -127,5 +127,101 @@ class ScaffoldAnswersTest(unittest.TestCase):
             self.assertIn(".copier-answers.yml not found", result.stderr)
 
 
+class DeployDriverScaffoldTest(unittest.TestCase):
+    ANSWERS = (
+        "project_name: Acme Notes\nproject_slug: acme-notes\nbundle_id: com.acme.notes\n"
+        "domain: acme.example.com\nasync: outbox\nweb: true\nsearch: none\ncache: in-process\n"
+        "flags: flagd\nobservability: otlp\nllm: llama.rn\npush: expo\nrealtime: postgres\n"
+    )
+
+    def scaffold(
+        self, driver_line: str
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        root = Path(self.tmp.name)
+        (root / "scripts").mkdir()
+        shutil.copy(
+            SCRIPTS / "scaffold-answers.py", root / "scripts" / "scaffold-answers.py"
+        )
+        for relative in (
+            ".env.example",
+            "frontend/index.html",
+            "frontend/src/components/Common/Footer.tsx",
+            "package.json",
+            "compose.yml",
+            "mobile/app.json",
+            "mobile/scripts/maestro-flows.ts",
+            "mobile/tests/unit/maestro-flows.test.ts",
+        ):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / relative, target)
+        maestro = root / "mobile/.maestro"
+        maestro.mkdir(parents=True, exist_ok=True)
+        for flow in (ROOT / "mobile/.maestro").glob("*.yaml"):
+            shutil.copy(flow, maestro / flow.name)
+        shutil.copytree(ROOT / "ops/deploy/drivers", root / "ops/deploy/drivers")
+        shutil.copytree(
+            ROOT / "ops/deploy/driver-templates", root / "ops/deploy/driver-templates"
+        )
+        (root / ".copier-answers.yml").write_text(self.ANSWERS + driver_line)
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "scaffold-answers.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, root
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_octopus_replaces_actions_argo_and_removes_templates(self) -> None:
+        result, root = self.scaffold("deploy_driver: octopus\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            sorted(p.name for p in (root / "ops/deploy/drivers").iterdir()), ["octopus"]
+        )
+        self.assertTrue((root / "ops/deploy/drivers/octopus/index.ts").is_file())
+        self.assertFalse((root / "ops/deploy/driver-templates").exists())
+        self.assertIn("deploy_driver: octopus", (root / "framework.yml").read_text())
+        again = subprocess.run(
+            [sys.executable, str(root / "scripts" / "scaffold-answers.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(
+            sorted(p.name for p in (root / "ops/deploy/drivers").iterdir()), ["octopus"]
+        )
+
+    def test_actions_argo_removes_templates(self) -> None:
+        result, root = self.scaffold("deploy_driver: actions-argo\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            sorted(p.name for p in (root / "ops/deploy/drivers").iterdir()),
+            ["actions-argo"],
+        )
+        self.assertFalse((root / "ops/deploy/driver-templates").exists())
+
+    def test_unknown_deploy_driver_fails_and_names_the_value(self) -> None:
+        result, root = self.scaffold("deploy_driver: harness\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "deploy_driver must be one of actions-argo, octopus, got 'harness'",
+            result.stderr,
+        )
+        self.assertTrue((root / "ops/deploy/drivers/actions-argo").is_dir())
+        self.assertTrue((root / "ops/deploy/driver-templates/octopus").is_dir())
+
+    def test_missing_deploy_driver_fails(self) -> None:
+        result, _ = self.scaffold("")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("deploy_driver must be a non-empty string", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

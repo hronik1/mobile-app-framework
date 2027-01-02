@@ -1,12 +1,51 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createDriver, runCommand } from "../../../ops/deploy/driver-templates/octopus";
 import { runDriverConformance } from "./conformance";
-import { DeployFailureError, DeploySetupError } from "./contract";
+import { type DeployDriver, DeployFailureError, DeploySetupError, isRecord } from "./contract";
 
 const repo = resolve(import.meta.dir, "../../..");
+
+type RunOptions = { input?: string; env?: Record<string, string> };
+type DriverOptions = {
+	run?: (command: readonly string[], options?: RunOptions) => Promise<{ code: number; stdout: string; stderr: string }>;
+	metaUrl?: string;
+	timeoutMs?: number;
+	pollIntervalMs?: number;
+};
+type OctopusModule = {
+	createDriver: (repoRoot: string, options?: DriverOptions) => DeployDriver;
+	runCommand: (
+		repoRoot: string,
+		command: readonly string[],
+		opts?: RunOptions,
+	) => Promise<{ code: number; stdout: string; stderr: string }>;
+};
+
+function octopusModulePath(): string | undefined {
+	const candidates = ["ops/deploy/drivers/octopus/index.ts", "ops/deploy/driver-templates/octopus/index.ts"];
+	return candidates.map((candidate) => join(repo, candidate)).find((candidate) => existsSync(candidate));
+}
+
+const modulePath = octopusModulePath();
+const loaded: unknown = modulePath === undefined ? undefined : await import(modulePath);
+if (
+	modulePath !== undefined &&
+	(!isRecord(loaded) || typeof loaded.createDriver !== "function" || typeof loaded.runCommand !== "function")
+) {
+	throw new Error(`${modulePath}: expected exported createDriver and runCommand functions`);
+}
+const octopusModule = loaded as OctopusModule | undefined;
+const createDriver: OctopusModule["createDriver"] = (repoRoot, options) => {
+	if (octopusModule === undefined) throw new Error("octopus driver is not installed");
+	return octopusModule.createDriver(repoRoot, options);
+};
+const runCommand: OctopusModule["runCommand"] = (repoRoot, command, opts) => {
+	if (octopusModule === undefined) throw new Error("octopus driver is not installed");
+	return octopusModule.runCommand(repoRoot, command, opts);
+};
+const driverTest = modulePath === undefined ? test.skip : test;
 const A = `sha256:${"a".repeat(64)}`;
 const B = `sha256:${"b".repeat(64)}`;
 const C = `sha256:${"c".repeat(64)}`;
@@ -264,17 +303,21 @@ function driver() {
 	});
 }
 const posts = (path: string) => requests.filter((item) => item === `POST /api/${SPACE}${path}`).length;
-test("octopus passes driver conformance against a local Octopus API mock", async () => {
-	const steps = await runDriverConformance(driver(), {
-		env: "preprod",
-		metaUrl: meta.url.origin,
-		digestA: A,
-		digestB: B,
-	});
-	expect(steps).toContain("repeat rollback");
-	expect(releases.length).toBe(2);
-}, 60_000);
-test("missing or malformed Octopus configuration fails at the boundary", async () => {
+driverTest(
+	"octopus passes driver conformance against a local Octopus API mock",
+	async () => {
+		const steps = await runDriverConformance(driver(), {
+			env: "preprod",
+			metaUrl: meta.url.origin,
+			digestA: A,
+			digestB: B,
+		});
+		expect(steps).toContain("repeat rollback");
+		expect(releases.length).toBe(2);
+	},
+	60_000,
+);
+driverTest("missing or malformed Octopus configuration fails at the boundary", async () => {
 	const d = driver();
 	for (const name of ["OCTOPUS_URL", "OCTOPUS_API_KEY", "OCTOPUS_SPACE_ID", "OCTOPUS_PROJECT_ID"]) {
 		const value = process.env[name];
@@ -295,7 +338,7 @@ test("missing or malformed Octopus configuration fails at the boundary", async (
 	await expect(d.status("preprod")).rejects.toThrow("HTTP 401");
 	await expect(d.status("preprod")).rejects.toBeInstanceOf(DeploySetupError);
 });
-test("invalid Octopus responses fail instead of being treated as empty", async () => {
+driverTest("invalid Octopus responses fail instead of being treated as empty", async () => {
 	const broken = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -308,7 +351,7 @@ test("invalid Octopus responses fail instead of being treated as empty", async (
 		await broken.stop(true);
 	}
 });
-test("repeated promote and rollback do not duplicate releases or roll forward", async () => {
+driverTest("repeated promote and rollback do not duplicate releases or roll forward", async () => {
 	const d = driver();
 	await d.promote("preprod", A);
 	await d.promote("preprod", B);
@@ -325,7 +368,7 @@ test("repeated promote and rollback do not duplicate releases or roll forward", 
 	await d.rollback("preprod");
 	expect(live.preprod).toBe(C);
 });
-test("promote cancels superseded queued deployments for the same environment", async () => {
+driverTest("promote cancels superseded queued deployments for the same environment", async () => {
 	const d = driver();
 	await d.promote("preprod", A);
 	autoComplete = false;
@@ -337,7 +380,7 @@ test("promote cancels superseded queued deployments for the same environment", a
 	expect(other.State).toBe("Queued");
 	expect(live.preprod).toBe(C);
 });
-test("promote refuses to exceed the concurrency cap", async () => {
+driverTest("promote refuses to exceed the concurrency cap", async () => {
 	const d = driver();
 	for (let i = 0; i < 5; i++) addDeployment(addRelease(`sha256:${String(i).repeat(64)}`).Id, envId("prod"), "Executing");
 	const before = deployments.length;
@@ -347,7 +390,7 @@ test("promote refuses to exceed the concurrency cap", async () => {
 	await d.promote("preprod", A);
 	expect(live.preprod).toBe(A);
 });
-test("prod deployment awaiting manual intervention is reported and never approved", async () => {
+driverTest("prod deployment awaiting manual intervention is reported and never approved", async () => {
 	const d = driver();
 	autoComplete = false;
 	const pending = addDeployment(addRelease(A).Id, envId("prod"), "Executing", null, true);
@@ -360,14 +403,14 @@ test("prod deployment awaiting manual intervention is reported and never approve
 	expect(status.rollout).toBe("progressing");
 	expect(status.healthy).toBe(false);
 });
-test("prod promotion is blocked while the prod infrastructure revision lags preprod", async () => {
+driverTest("prod promotion is blocked while the prod infrastructure revision lags preprod", async () => {
 	const d = driver();
 	writeFileSync(join(root, "infra/terraform/envs/prod/revision"), `${"1".repeat(40)}\n`);
 	await expect(d.promote("prod", A)).rejects.toThrow("lags preprod revision");
 	expect(posts("/deployments")).toBe(0);
 	expect(posts("/releases")).toBe(0);
 });
-test.each([[["delete", "create"]], [["delete"]]])("infra refuses actions %j without applying", async (actions) => {
+driverTest.each([[["delete", "create"]], [["delete"]]])("infra refuses actions %j without applying", async (actions) => {
 	tofuActions = actions;
 	const result = driver().infra("preprod");
 	await expect(result).rejects.toBeInstanceOf(DeployFailureError);
@@ -375,7 +418,7 @@ test.each([[["delete", "create"]], [["delete"]]])("infra refuses actions %j with
 	expect(tofuCalls).toContain("show");
 	expect(tofuCalls).not.toContain("apply");
 });
-test("plan reports the Octopus release and writes nothing", async () => {
+driverTest("plan reports the Octopus release and writes nothing", async () => {
 	const d = driver();
 	await d.promote("preprod", A);
 	const before = deployments.length;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -156,12 +157,48 @@ def apply_branding(data: dict[str, object]) -> None:
     )
 
 
+def remove(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def apply_deploy_driver(driver: str) -> None:
+    drivers = ROOT / "ops" / "deploy" / "drivers"
+    templates = ROOT / "ops" / "deploy" / "driver-templates"
+    if driver == "octopus":
+        source = templates / "octopus"
+        installed = drivers / "octopus"
+        if source.is_dir():
+            remove(installed)
+            drivers.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(source, installed)
+        elif not installed.is_dir():
+            raise ScaffoldError(
+                "deploy_driver is octopus, but neither ops/deploy/driver-templates/octopus nor ops/deploy/drivers/octopus exists"
+            )
+        remove(drivers / "actions-argo")
+    elif driver == "actions-argo":
+        if not (drivers / "actions-argo").is_dir():
+            raise ScaffoldError(
+                "deploy_driver is actions-argo, but ops/deploy/drivers/actions-argo is missing"
+            )
+        remove(drivers / "octopus")
+    else:
+        raise ScaffoldError(
+            f"deploy_driver must be one of {', '.join(FEATURES['deploy_driver'])}, got {driver!r}"
+        )
+    remove(templates)
+
+
 def main() -> int:
     try:
         data = load_answers()
         for key in BRANDING_KEYS:
             answer(data, key)
         write_framework_yml(data)
+        apply_deploy_driver(feature_value(data, "deploy_driver"))
         apply_branding(data)
     except ScaffoldError as error:
         print(f"scaffold-answers: {error}", file=sys.stderr)
