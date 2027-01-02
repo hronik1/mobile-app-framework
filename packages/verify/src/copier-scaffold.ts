@@ -188,6 +188,7 @@ async function deployDriverChecks(source: string, parent: string, log: string): 
 			`copier copy deploy_driver=${driver}`,
 		);
 		const problems = driverProblems(app, driver);
+		const origin = join(parent, `origin-${driver}.git`);
 		for (const args of [
 			["init", "-q", "-b", "main"],
 			["config", "user.name", "verify"],
@@ -195,11 +196,13 @@ async function deployDriverChecks(source: string, parent: string, log: string): 
 			["config", "commit.gpgsign", "false"],
 			["add", "-A"],
 			["commit", "-q", "-m", "scaffold"],
-			["remote", "add", "origin", resolve(source)],
-			["fetch", "-q", "origin"],
 		]) {
 			await must(["git", ...args], app, log, `git ${args[0]}`);
 		}
+		await must(["git", "init", "-q", "--bare", origin], parent, log, "git init bare origin");
+		await must(["git", "push", "-q", origin, "HEAD:refs/heads/main"], source, log, "git push source history to origin main");
+		await must(["git", "remote", "add", "origin", origin], app, log, "git remote add origin");
+		await must(["git", "fetch", "-q", "origin"], app, log, "git fetch origin");
 		await must(["bun", "install", "--frozen-lockfile"], app, log, `bun install in the ${driver} app`);
 		const verify = await run(["./verify", "deploy", "--static"], { cwd: app, log });
 		if (verify.code !== 0) problems.push(`./verify deploy --static exited ${verify.code} in the ${driver} app, see ${log}`);
