@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SetupError } from "./errors";
@@ -162,6 +162,72 @@ function unexpectedChanges(changed: string[]): string[] {
 	return problems;
 }
 
+function driverProblems(app: string, driver: string): string[] {
+	const problems: string[] = [];
+	const drivers = join(app, "ops/deploy/drivers");
+	const installed = existsSync(drivers) ? readdirSync(drivers).sort() : [];
+	if (installed.length !== 1 || installed[0] !== driver) {
+		problems.push(`ops/deploy/drivers: expected only ${driver}, found ${installed.length === 0 ? "nothing" : installed.join(", ")}`);
+	}
+	if (existsSync(join(app, "ops/deploy/driver-templates"))) problems.push("ops/deploy/driver-templates is still present");
+	const features = parseFeatures(read(app, "framework.yml"));
+	if (features.deploy_driver !== driver) {
+		problems.push(`framework.yml: deploy_driver is ${features.deploy_driver ?? "missing"}, expected ${driver}`);
+	}
+	return problems;
+}
+
+async function deployDriverChecks(source: string, parent: string, log: string): Promise<Check[]> {
+	const checks: Check[] = [];
+	for (const driver of ["actions-argo", "octopus"]) {
+		const app = join(parent, `app-${driver}`);
+		await must(
+			[...copierCommand(), "copy", "--defaults", "--trust", "--vcs-ref=HEAD", "-d", `deploy_driver=${driver}`, resolve(source), app],
+			source,
+			log,
+			`copier copy deploy_driver=${driver}`,
+		);
+		const problems = driverProblems(app, driver);
+		const origin = join(parent, `origin-${driver}.git`);
+		for (const args of [
+			["init", "-q", "-b", "main"],
+			["config", "user.name", "verify"],
+			["config", "user.email", "verify@example.com"],
+			["config", "commit.gpgsign", "false"],
+			["add", "-A"],
+			["commit", "-q", "-m", "scaffold"],
+		]) {
+			await must(["git", ...args], app, log, `git ${args[0]}`);
+		}
+		await must(["git", "init", "-q", "--bare", origin], parent, log, "git init bare origin");
+		const tree = (await must(["git", "rev-parse", "HEAD^{tree}"], source, log, "git rev-parse source tree")).trim();
+		const snapshot = (
+			await must(
+				["git", "-c", "user.name=verify", "-c", "user.email=verify@example.com", "commit-tree", tree, "-m", "snapshot"],
+				source,
+				log,
+				"git commit-tree snapshot",
+			)
+		).trim();
+		await must(["git", "push", "-q", origin, snapshot + ":refs/heads/main"], source, log, "git push snapshot to origin main");
+		await must(["git", "remote", "add", "origin", origin], app, log, "git remote add origin");
+		await must(["git", "fetch", "-q", "origin"], app, log, "git fetch origin");
+		const head = (await must(["git", "rev-parse", "HEAD"], app, log, "git rev-parse HEAD")).trim();
+		for (const env of ["sandbox", "preprod", "prod"]) {
+			const revision = join(app, "infra/terraform/envs", env, "revision");
+			if (!existsSync(revision))
+				throw new SetupError("copier scaffold: infra/terraform/envs/" + env + "/revision is missing from the generated app");
+			await Bun.write(revision, head + "\n");
+		}
+		await must(["git", "commit", "-q", "-am", "pin environment revisions to the scaffold commit"], app, log, "git commit revisions");
+		await must(["bun", "install", "--frozen-lockfile"], app, log, `bun install in the ${driver} app`);
+		const verify = await run(["./verify", "deploy", "--static"], { cwd: app, log });
+		if (verify.code !== 0) problems.push(`./verify deploy --static exited ${verify.code} in the ${driver} app, see ${log}`);
+		checks.push({ name: `deploy_driver ${driver}`, problems });
+	}
+	return checks;
+}
+
 export async function copierScaffold(ctx: LayerContext): Promise<Outcome> {
 	const parent = mkdtempSync(join(tmpdir(), "verify-copier-"));
 	const source = join(parent, "source");
@@ -222,6 +288,8 @@ export async function copierScaffold(ctx: LayerContext): Promise<Outcome> {
 		checks.push({ name: "generated doctor", problems: [] });
 		await must(["uv", "run", "python", "scripts/test_scaffold_scripts.py"], app, ctx.log, "scaffold script tests in the generated app");
 		checks.push({ name: "generated script tests", problems: [] });
+
+		checks.push(...(await deployDriverChecks(source, parent, ctx.log)));
 	} finally {
 		if (added) await run(["git", "worktree", "remove", "--force", source], { cwd: ctx.root, log: ctx.log });
 		rmSync(parent, { recursive: true, force: true });

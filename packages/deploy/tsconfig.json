@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src", "../../ops/deploy/drivers"]
+  "include": ["src", "../../ops/deploy/drivers", "../../ops/deploy/driver-templates"]
 }

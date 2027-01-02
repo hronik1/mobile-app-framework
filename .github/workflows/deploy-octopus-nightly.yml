@@ -1,0 +1,35 @@
+name: deploy-octopus-nightly
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-octopus-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  octopus-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OCTOPUS_URL: ${{ secrets.OCTOPUS_URL }}
+      OCTOPUS_API_KEY: ${{ secrets.OCTOPUS_API_KEY }}
+      OCTOPUS_SPACE_ID: ${{ secrets.OCTOPUS_SPACE_ID }}
+      OCTOPUS_PROJECT_ID: ${{ secrets.OCTOPUS_PROJECT_ID }}
+      DEPLOY_PREPROD_META_URL: ${{ vars.DEPLOY_PREPROD_META_URL }}
+      OCTOPUS_CONFORMANCE_DIGEST_A: ${{ vars.OCTOPUS_CONFORMANCE_DIGEST_A }}
+      OCTOPUS_CONFORMANCE_DIGEST_B: ${{ vars.OCTOPUS_CONFORMANCE_DIGEST_B }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: ./verify deploy --json -- --octopus-live

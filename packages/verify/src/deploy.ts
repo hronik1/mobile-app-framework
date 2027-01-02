@@ -17,6 +17,7 @@ import {
 	waveProblems,
 } from "./deploy-checks";
 import { drill } from "./deploy-drill";
+import { octopusLive, parseOctopusLiveRequest } from "./deploy-octopus";
 import { SetupError } from "./errors";
 import { parityProblems } from "./infra-parity";
 import type { LayerContext } from "./layers";
@@ -116,6 +117,8 @@ function staticChecks(ctx: LayerContext, helm: string): StaticCheck[] {
 }
 
 export async function deploy(ctx: LayerContext): Promise<Outcome> {
+	const octopus = parseOctopusLiveRequest(ctx.passthrough);
+	if (octopus.live) return octopusLive(ctx, octopus);
 	const tools = await ensureTools(ctx.root, ctx.log, ["helm"]);
 	const checks = staticChecks(ctx, `${tools}/helm`);
 	const failures: string[] = [];
